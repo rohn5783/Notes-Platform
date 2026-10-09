@@ -1,0 +1,403 @@
+import crypto from "node:crypto";
+import { Readable } from "node:stream";
+import mongoose from "mongoose";
+import { v2 as cloudinary } from "cloudinary";
+import User from "../model/user.model.js";
+import Note from "../model/note.model.js";
+import Order from "../model/order.model.js";
+import Payment from "../model/payment.model.js";
+import SupportTicket from "../model/support-ticket.model.js";
+import { sendSupportMail } from "../config/mailer.js";
+
+const maxNoteSize = 10 * 1024 * 1024;
+const cloudinaryConfig = {
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+  secure: true,
+};
+cloudinary.config(cloudinaryConfig);
+
+function hasCloudinaryConfig() {
+  return Boolean(
+    cloudinaryConfig.cloud_name &&
+      cloudinaryConfig.api_key &&
+      cloudinaryConfig.api_secret,
+  );
+}
+
+const fail = (res, status, message) =>
+  res.status(status).json({ success: false, message });
+
+function publicProfile(user) {
+  return {
+    id: user._id,
+    username: user.username,
+    displayName: user.displayName || user.username,
+    email: user.email,
+    role: user.role,
+  };
+}
+
+function validateNoteFields(body = {}) {
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+  const description =
+    typeof body.description === "string" ? body.description.trim() : "";
+  const priceCents = body.priceCents;
+
+  if (!title || title.length > 120) return { error: "Enter a title up to 120 characters." };
+  if (!subject || subject.length > 80) return { error: "Enter a subject up to 80 characters." };
+  if (description.length > 1000) return { error: "Description must be 1000 characters or fewer." };
+  if (!Number.isSafeInteger(priceCents) || priceCents < 0 || priceCents > 100000000) {
+    return { error: "Enter a valid price." };
+  }
+
+  return { value: { title, subject, description, priceCents } };
+}
+
+export async function getSellerDashboard(req, res) {
+  try {
+    const sellerId = req.userId;
+    const [notes, totalOrders, pendingOrders, completedOrders, paymentTotals] = await Promise.all([
+      Note.countDocuments({ sellerId, status: "published" }),
+      Order.countDocuments({ sellerId }),
+      Order.countDocuments({ sellerId, status: "pending" }),
+      Order.countDocuments({ sellerId, status: "completed" }),
+      Payment.aggregate([
+        { $match: { sellerId: new mongoose.Types.ObjectId(sellerId) } },
+        {
+          $group: {
+            _id: null,
+            paidCents: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            },
+            pendingCents: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountCents", 0] },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    return res.json({
+      success: true,
+      dashboard: {
+        noteCount: notes,
+        pendingOrders,
+        completedOrders,
+        totalOrders,
+        paidCents: paymentTotals[0]?.paidCents ?? 0,
+        pendingPaymentCents: paymentTotals[0]?.pendingCents ?? 0,
+      },
+    });
+  } catch (error) {
+    console.error("Seller dashboard request failed:", error.message);
+    return fail(res, 500, "Unable to load the seller dashboard.");
+  }
+}
+
+export async function listNotes(req, res) {
+  try {
+    const notes = await Note.find({ sellerId: req.userId })
+      .select("title subject description priceCents fileSize status createdAt updatedAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return res.json({ success: true, notes });
+  } catch (error) {
+    console.error("Seller notes request failed:", error.message);
+    return fail(res, 500, "Unable to load notes.");
+  }
+}
+
+export async function createNote(req, res) {
+  const validation = validateNoteFields(req.body);
+  if (validation.error) return fail(res, 400, validation.error);
+
+  try {
+    const note = await Note.create({
+      ...validation.value,
+      sellerId: req.userId,
+      status: "draft",
+    });
+    return res.status(201).json({ success: true, note });
+  } catch (error) {
+    console.error("Seller note creation failed:", error.message);
+    return fail(res, 500, "Unable to create the note.");
+  }
+}
+
+export async function uploadNoteFile(req, res) {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return fail(res, 400, "Choose a PDF file to upload.");
+  }
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note not found.");
+  }
+  if (req.body.length > maxNoteSize) {
+    return fail(res, 413, "PDF files must be 10 MB or smaller.");
+  }
+  if (req.body.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    return fail(res, 415, "Only valid PDF files are accepted.");
+  }
+  if (!hasCloudinaryConfig()) {
+    return fail(res, 503, "Cloudinary storage is not configured on the server.");
+  }
+
+  try {
+    const note = await Note.findOne({ _id: req.params.noteId, sellerId: req.userId })
+      .select("+cloudinaryPublicId +cloudinaryAssetId status");
+    if (!note) return fail(res, 404, "Note not found.");
+
+    if (note.cloudinaryPublicId && await Order.exists({
+      noteId: note._id,
+      status: { $in: ["pending", "completed"] },
+    })) {
+      return fail(res, 409, "This note has an active or completed order and its PDF cannot be replaced.");
+    }
+
+    const publicId = `notes/${req.userId}/${crypto.randomUUID()}.pdf`;
+    const uploadResult = await new Promise((resolve, reject) => {
+      const cloudinaryStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: "raw",
+          type: "authenticated",
+          public_id: publicId,
+          overwrite: false,
+          unique_filename: false,
+          use_filename: false,
+        },
+        (error, result) => (error ? reject(error) : resolve(result)),
+      );
+      cloudinaryStream.on("error", reject);
+      Readable.from([req.body]).on("error", reject).pipe(cloudinaryStream);
+    });
+
+    const oldPublicId = note.cloudinaryPublicId;
+    note.cloudinaryPublicId = uploadResult.public_id;
+    note.cloudinaryAssetId = uploadResult.asset_id;
+    note.fileSize = req.body.length;
+    note.status = "published";
+    try {
+      await note.save();
+    } catch (error) {
+      await cloudinary.uploader.destroy(uploadResult.public_id, {
+        resource_type: "raw",
+        type: "authenticated",
+      }).catch(() => {});
+      throw error;
+    }
+
+    if (oldPublicId) {
+      await cloudinary.uploader.destroy(oldPublicId, {
+        resource_type: "raw",
+        type: "authenticated",
+        invalidate: true,
+      }).catch((error) => {
+        console.error("Unable to remove replaced Cloudinary note:", error.message);
+      });
+    }
+
+    return res.json({
+      success: true,
+      note: {
+        id: note._id,
+        title: note.title,
+        status: note.status,
+        fileSize: note.fileSize,
+      },
+    });
+  } catch (error) {
+    console.error("Seller note upload failed:", error.message);
+    return fail(res, 500, "Unable to upload the PDF.");
+  }
+}
+
+export async function deleteNote(req, res) {
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note not found.");
+  }
+  try {
+    const note = await Note.findOne({
+      _id: req.params.noteId,
+      sellerId: req.userId,
+    }).select("+cloudinaryPublicId +cloudinaryAssetId");
+    if (!note) return fail(res, 404, "Note not found.");
+
+    if (await Order.exists({
+      noteId: note._id,
+      status: { $in: ["pending", "completed"] },
+    })) {
+      return fail(res, 409, "This note has an active or completed order and cannot be deleted.");
+    }
+
+    if (note.cloudinaryPublicId) {
+      if (!hasCloudinaryConfig()) {
+        return fail(res, 503, "Cloudinary storage is not configured on the server.");
+      }
+
+      const result = await cloudinary.uploader.destroy(note.cloudinaryPublicId, {
+        resource_type: "raw",
+        type: "authenticated",
+        invalidate: true,
+      });
+      if (result.result !== "ok" && result.result !== "not found") {
+        console.error("Cloudinary did not confirm note deletion:", result.result);
+        return fail(res, 502, "Unable to remove the note file. Try again.");
+      }
+    }
+
+    await Note.deleteOne({ _id: note._id, sellerId: req.userId });
+    return res.json({ success: true, message: "Note deleted." });
+  } catch (error) {
+    console.error("Seller note deletion failed:", error.message);
+    return fail(res, 500, "Unable to delete the note.");
+  }
+}
+
+export async function downloadNoteFile(req, res) {
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note file not found.");
+  }
+  if (!hasCloudinaryConfig()) {
+    return fail(res, 503, "Cloudinary storage is not configured on the server.");
+  }
+  try {
+    const note = await Note.findOne({ _id: req.params.noteId, sellerId: req.userId })
+      .select("title +cloudinaryPublicId")
+      .lean();
+    if (!note?.cloudinaryPublicId) return fail(res, 404, "Note file not found.");
+
+    const downloadUrl = cloudinary.utils.private_download_url(
+      note.cloudinaryPublicId,
+      "pdf",
+      {
+        resource_type: "raw",
+        type: "authenticated",
+        attachment: true,
+        expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
+      },
+    );
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(302, downloadUrl);
+  } catch (error) {
+    console.error("Seller note download failed:", error.message);
+    return fail(res, 500, "Unable to download the PDF.");
+  }
+}
+
+export async function getOrders(req, res) {
+  try {
+    const orders = await Order.find({ sellerId: req.userId })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .populate("buyerId", "username displayName")
+      .populate("noteId", "title")
+      .lean();
+    return res.json({ success: true, orders });
+  } catch (error) {
+    console.error("Seller orders request failed:", error.message);
+    return fail(res, 500, "Unable to load orders.");
+  }
+}
+
+export async function getPayments(req, res) {
+  try {
+    const sellerId = new mongoose.Types.ObjectId(req.userId);
+    const [summary, payments] = await Promise.all([
+      Payment.aggregate([
+        { $match: { sellerId } },
+        {
+          $group: {
+            _id: null,
+            completedCents: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            },
+            pendingCents: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountCents", 0] },
+            },
+            transactionCount: { $sum: 1 },
+          },
+        },
+      ]),
+      Payment.find({ sellerId: req.userId })
+        .select("orderId amountCents status createdAt updatedAt")
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+
+    return res.json({
+      success: true,
+      summary: summary[0] ?? { completedCents: 0, pendingCents: 0, transactionCount: 0 },
+      payments,
+    });
+  } catch (error) {
+    console.error("Seller payments request failed:", error.message);
+    return fail(res, 500, "Unable to load payments.");
+  }
+}
+
+export async function updateProfile(req, res) {
+  const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
+  const displayName = typeof req.body.displayName === "string" ? req.body.displayName.trim() : "";
+  if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
+    return fail(res, 400, "Username must be 3-30 letters, numbers, or underscores.");
+  }
+  if (!displayName || displayName.length > 80) {
+    return fail(res, 400, "Display name must be 1-80 characters.");
+  }
+
+  try {
+    const user = await User.findById(req.userId);
+    if (!user || user.role !== "seller") return fail(res, 404, "Seller account not found.");
+    user.username = username;
+    user.displayName = displayName;
+    await user.save();
+    return res.json({ success: true, user: publicProfile(user) });
+  } catch (error) {
+    if (error?.code === 11000) return fail(res, 409, "That username is already in use.");
+    console.error("Seller profile update failed:", error.message);
+    return fail(res, 500, "Unable to save profile changes.");
+  }
+}
+
+export async function createSupportTicket(req, res) {
+  const subject = typeof req.body.subject === "string" ? req.body.subject.trim() : "";
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  if (!subject || subject.length > 120 || /[\r\n\u0000-\u001f]/.test(subject)) {
+    return fail(res, 400, "Subject must be 1-120 characters and contain no line breaks.");
+  }
+  if (!message || message.length > 5000) return fail(res, 400, "Message must be 1-5000 characters.");
+
+  try {
+    const ticket = await SupportTicket.create({ userId: req.userId, subject, message });
+    let notificationSent = false;
+    try {
+      const user = await User.findById(req.userId).select("username email").lean();
+      if (process.env.SUPPORT_EMAIL && user) {
+        await sendSupportMail({
+          ticketId: ticket._id.toString(),
+          username: user.username,
+          email: user.email,
+          subject,
+          message,
+        });
+        notificationSent = true;
+      }
+    } catch (notificationError) {
+      console.error("Support email delivery failed:", notificationError.message);
+    }
+    return res.status(201).json({
+      success: true,
+      ticket: { id: ticket._id, status: ticket.status, createdAt: ticket.createdAt },
+      message: notificationSent
+        ? "Your support request was sent to customer service."
+        : "Your support request was saved. Support email notifications are unavailable.",
+    });
+  } catch (error) {
+    console.error("Support request failed:", error.message);
+    return fail(res, 500, "Unable to submit your support request.");
+  }
+}

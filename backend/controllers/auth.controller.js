@@ -1,0 +1,371 @@
+import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import User from "../model/user.model.js";
+import { sendMail } from "../config/mailer.js";
+
+const tokenLifetime = "1d";
+const cookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+  path: "/",
+});
+
+function createToken(user) {
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+
+  return jwt.sign(
+    { userId: user._id.toString(), tokenVersion: user.tokenVersion ?? 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: tokenLifetime },
+  );
+}
+
+function publicUser(user) {
+  return {
+    id: user._id,
+    username: user.username,
+    displayName: user.displayName || user.username,
+    email: user.email,
+    role: user.role ?? "buyer",
+  };
+}
+
+function hasValidSellerRegistrationCode(candidate) {
+  const configuredCode = process.env.SELLER_REGISTRATION_CODE ?? "";
+  if (typeof candidate !== "string") {
+    return false;
+  }
+
+  const configuredBytes = Buffer.from(configuredCode, "utf8");
+  const candidateBytes = Buffer.from(candidate, "utf8");
+  if (configuredBytes.length < 32 || candidateBytes.length !== configuredBytes.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(candidateBytes, configuredBytes);
+}
+
+function startSession(user, res) {
+  const token = createToken(user);
+  res.cookie("token", token, {
+    ...cookieOptions(),
+    maxAge: 24 * 60 * 60 * 1000,
+  });
+
+  // Keep the credential only in the httpOnly cookie; never expose it to JS.
+  return { user: publicUser(user) };
+}
+
+function hasJwtSecret(res) {
+  if (process.env.JWT_SECRET) return true;
+
+  res.status(503).json({
+    success: false,
+    message:
+      "Authentication is not configured. Set JWT_SECRET before using auth endpoints.",
+  });
+  return false;
+}
+
+export async function register(req, res) {
+  if (!hasJwtSecret(res)) return;
+
+  const username =
+    typeof req.body.username === "string" ? req.body.username.trim() : "";
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+  const password =
+    typeof req.body.password === "string" ? req.body.password : "";
+  const requestedRole = req.body.role ?? "buyer";
+  const sellerRegistrationCode = req.body.sellerRegistrationCode;
+
+  if (requestedRole !== "buyer" && requestedRole !== "seller") {
+    return res.status(400).json({
+      success: false,
+      message: "Choose a valid account type.",
+    });
+  }
+
+  if (
+    requestedRole === "seller" &&
+    !hasValidSellerRegistrationCode(sellerRegistrationCode)
+  ) {
+    return res.status(403).json({
+      success: false,
+      message: "Seller registration requires a valid invitation code.",
+    });
+  }
+
+  if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Username must be 3-30 characters using letters, numbers, or underscores.",
+    });
+  }
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Enter a valid email address." });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({
+      success: false,
+      message: "Password must be between 8 and 128 characters.",
+    });
+  }
+  try {
+    if (requestedRole === "seller" && (await User.exists({ role: "seller" }))) {
+      return res.status(409).json({
+        success: false,
+        message: "A seller account has already been created.",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      $or: [{ username }, { email }],
+    });
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "User already registered.",
+      });
+    }
+
+    const user = await User.create({
+      username,
+      email,
+      password,
+      role: requestedRole,
+    });
+    return res.status(201).json({
+      success: true,
+      message: "Account created successfully.",
+      ...startSession(user, res),
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      if (error.keyPattern?.role) {
+        return res.status(409).json({
+          success: false,
+          message: "A seller account has already been created.",
+        });
+      }
+      return res.status(409).json({
+        success: false,
+        message: "User already registered.",
+      });
+    }
+    if (error?.name === "ValidationError") {
+      return res
+        .status(400)
+        .json({ success: false, message: "The account details are invalid." });
+    }
+    console.error("Registration failed:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Unable to create account." });
+  }
+}
+
+export async function login(req, res) {
+  if (!hasJwtSecret(res)) return;
+
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+  const password =
+    typeof req.body.password === "string" ? req.body.password : "";
+
+  if (!email || !password) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Email and password are required." });
+  }
+
+  try {
+    const user = await User.findOne({ email }).select("+password +tokenVersion");
+    if (!user || !(await user.comparePassword(password))) {
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid email or password." });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "Login successful.",
+      ...startSession(user, res),
+    });
+  } catch (error) {
+    console.error("Login failed:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Unable to log in." });
+  }
+}
+
+export function logout(req, res) {
+  res.clearCookie("token", cookieOptions());
+  return res.status(200).json({ success: true, message: "Logout successful." });
+}
+
+export async function getMe(req, res) {
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) {
+      res.clearCookie("token", cookieOptions());
+      return res
+        .status(401)
+        .json({ success: false, message: "User account no longer exists." });
+    }
+
+    return res.status(200).json({ success: true, user: publicUser(user) });
+  } catch (error) {
+    console.error("Fetching current user failed:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Unable to fetch account." });
+  }
+}
+
+export async function forgotPassword(req, res) {
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Enter a valid email address." });
+  }
+
+  const genericResponse = () =>
+    res.status(202).json({
+      success: true,
+      message:
+        "If an account exists for that email address, you will receive a password reset link.",
+    });
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) return genericResponse();
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+
+    try {
+      const configuredAppUrl =
+        process.env.APP_URL ||
+        (process.env.NODE_ENV === "production" ? "" : "http://localhost:5173");
+      const appUrl = new URL(configuredAppUrl);
+      if (
+        appUrl.username ||
+        appUrl.password ||
+        (process.env.NODE_ENV === "production" && appUrl.protocol !== "https:")
+      ) {
+        throw new Error("APP_URL must be a valid HTTPS application URL.");
+      }
+
+      const resetUrl = new URL("/reset-password", appUrl.origin);
+      resetUrl.hash = `token=${rawToken}`;
+      await sendMail({
+        to: email,
+        username: user.username,
+        resetUrl: resetUrl.toString(),
+      });
+    } catch (mailError) {
+      await User.updateOne(
+        { _id: user._id, resetPasswordToken: hashedToken },
+        { $unset: { resetPasswordToken: 1, resetPasswordExpires: 1 } },
+      );
+      console.error("Password-reset email delivery failed:", mailError.message);
+    }
+
+    return genericResponse();
+  } catch (error) {
+    console.error("Forgot-password request failed:", error.message);
+    return genericResponse();
+  }
+}
+export async function resetPasswordHandler(req, res) {
+  const { token } = req.body;
+  const password =
+    typeof req.body.password === "string" ? req.body.password : "";
+
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({
+      success: false,
+      message: "The reset token is invalid or has expired.",
+    });
+  }
+
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({
+      success: false,
+      message: "Password must be between 8 and 128 characters.",
+    });
+  }
+
+  try {
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: new Date() },
+    }).select("+resetPasswordToken +resetPasswordExpires");
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "The reset token is invalid or has expired.",
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const result = await User.updateOne(
+      {
+        _id: user._id,
+        resetPasswordToken: hashedToken,
+        resetPasswordExpires: { $gt: new Date() },
+      },
+      {
+        $set: { password: passwordHash },
+        $unset: { resetPasswordToken: 1, resetPasswordExpires: 1 },
+        $inc: { tokenVersion: 1 },
+      },
+    );
+
+    if (result.modifiedCount !== 1) {
+      return res.status(400).json({
+        success: false,
+        message: "The reset token is invalid or has expired.",
+      });
+    }
+
+    return res
+      .status(200)
+      .json({ success: true, message: "Password has been reset successfully." });
+  } catch (error) {
+    console.error("Reset-password failed:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Unable to reset password." });
+  }
+}

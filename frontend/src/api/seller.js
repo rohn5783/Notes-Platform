@@ -1,0 +1,54 @@
+const API_BASE = '/api/seller';
+
+async function readResponse(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.message || 'Request failed. Try again.');
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function sellerRequest(endpoint, options = {}) {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    credentials: 'include',
+    ...options,
+    headers: {
+      ...(typeof Blob !== 'undefined' && options.body instanceof Blob
+        ? {}
+        : { 'Content-Type': 'application/json' }),
+      ...options.headers,
+    },
+  });
+  return readResponse(response);
+}
+
+export const getSellerDashboard = () => sellerRequest('/dashboard');
+export const getSellerNotes = () => sellerRequest('/notes');
+export const getSellerOrders = () => sellerRequest('/orders');
+export const getSellerPayments = () => sellerRequest('/payments');
+
+export function createSellerNote(note) {
+  return sellerRequest('/notes', { method: 'POST', body: JSON.stringify(note) });
+}
+
+export function uploadSellerNoteFile(noteId, file) {
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}/file`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: file,
+  });
+}
+
+export function deleteSellerNote(noteId) {
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' });
+}
+
+export function updateSellerProfile(profile) {
+  return sellerRequest('/profile', { method: 'PATCH', body: JSON.stringify(profile) });
+}
+
+export function sendSupportRequest(ticket) {
+  return sellerRequest('/support', { method: 'POST', body: JSON.stringify(ticket) });
+}

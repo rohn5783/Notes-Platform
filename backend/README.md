@@ -1,0 +1,57 @@
+# Authentication roles
+
+Registration asks whether the person is a buyer or seller. Buyer signup is open.
+Seller signup requires the server-side `SELLER_REGISTRATION_CODE`; never expose
+that secret in frontend code. The user collection has a database-level partial
+unique index that permits at most one seller account, including during concurrent
+signups.
+
+## Provision the seller account
+
+For seller signup, set a one-time `SELLER_REGISTRATION_CODE` with at least 32
+random characters in the backend environment. Give it only to the authorized
+seller, then remove it after the seller account has been created. The server
+compares the code in constant time and refuses further seller signup once the
+single seller slot is filled.
+
+Alternatively, create the seller from a trusted operator environment by setting
+`SELLER_USERNAME`, `SELLER_EMAIL`, and `SELLER_PASSWORD` as one-time secrets and
+running `npm run provision:seller` from this directory. Use a unique, random
+password with at least 12 characters and remove the one-time secrets afterward.
+The command refuses to overwrite an existing seller and hashes the password with
+the same bcrypt configuration used by normal accounts. Never add secrets to source
+control.
+
+The application migrates accounts without a role to `buyer` at startup and
+installs its database indexes before listening for requests. Startup fails closed
+if MongoDB is unavailable or the one-seller index cannot be created. Authentication
+middleware reads the current role from MongoDB, and `requireRole("seller")` is
+available to guard seller-only API routes as those routes are added.
+
+Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
+Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
+`APP_URL`, `SUPPORT_EMAIL`, the Cloudinary cloud name/API key/API secret, the three
+Razorpay credentials, and the appropriate `TRUST_PROXY_HOPS` value for the proxy
+setup. Keep Cloudinary and Razorpay secrets only in the backend secret store. PDFs are uploaded as authenticated raw
+assets, limited to 10 MB. Seller downloads and buyer downloads after a completed
+purchase use short-lived URLs, with ownership or completed-order checks performed
+by the API first. Cloudinary free environments may block PDF delivery by default;
+enable PDF delivery in that environment's security settings if applicable.
+
+Buyer endpoints are mounted at `/api/buyer` and require a buyer session. The notes
+catalog returns only published notes with stored PDF assets. Profile edits and
+support tickets are scoped to the authenticated buyer. Configure Razorpay with
+`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`. Create a
+Razorpay webhook targeting `/api/webhooks/razorpay` and subscribe to
+`payment.captured` and `payment.failed`.
+Also subscribe to `payment.authorized` if the account uses manual capture. The app
+creates payment orders on the server, verifies checkout signatures, captures
+authorized payments, and only grants PDF downloads after Razorpay reports a
+captured payment. Use Razorpay test keys until test transactions and webhook
+delivery are confirmed. The payment records show gross captured amounts; bank
+settlements and seller payouts are managed through the merchant's Razorpay account
+and are not initiated by this application.
+
+Order and payment pages read seller-owned records from their MongoDB collections.
+Order creation uses server-side note prices; client requests cannot set amounts or
+mark orders and payments complete.

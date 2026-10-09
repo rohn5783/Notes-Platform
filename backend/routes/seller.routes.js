@@ -1,0 +1,53 @@
+import { Router } from "express";
+import express from "express";
+import { rateLimit } from "express-rate-limit";
+import { authUser, requireRole } from "../middleware/auth.middleware.js";
+import {
+  createNote,
+  createSupportTicket,
+  deleteNote,
+  downloadNoteFile,
+  getOrders,
+  getPayments,
+  getSellerDashboard,
+  listNotes,
+  updateProfile,
+  uploadNoteFile,
+} from "../controllers/seller.controller.js";
+
+const sellerRouter = Router();
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many uploads. Try again later." }),
+});
+const supportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many support requests. Try again later." }),
+});
+
+sellerRouter.use(authUser, requireRole("seller"));
+sellerRouter.get("/dashboard", getSellerDashboard);
+sellerRouter.get("/notes", listNotes);
+sellerRouter.post("/notes", createNote);
+sellerRouter.put(
+  "/notes/:noteId/file",
+  uploadLimiter,
+  express.raw({ type: "application/pdf", limit: "10mb" }),
+  uploadNoteFile,
+);
+sellerRouter.get("/notes/:noteId/file", downloadNoteFile);
+sellerRouter.delete("/notes/:noteId", deleteNote);
+sellerRouter.get("/orders", getOrders);
+sellerRouter.get("/payments", getPayments);
+sellerRouter.patch("/profile", updateProfile);
+sellerRouter.post("/support", supportLimiter, createSupportTicket);
+
+export default sellerRouter;

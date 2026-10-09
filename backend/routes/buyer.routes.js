@@ -1,0 +1,49 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { authUser, requireRole } from "../middleware/auth.middleware.js";
+import {
+  createBuyerSupportTicket,
+  createNoteCheckout,
+  downloadPurchasedNote,
+  getBuyerOrders,
+  getCatalog,
+  verifyNoteCheckout,
+  updateBuyerProfile,
+} from "../controllers/buyer.controller.js";
+
+const buyerRouter = Router();
+const supportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many support requests. Try again later." }),
+});
+const checkoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many checkout attempts. Try again later." }),
+});
+const verifyPaymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many payment checks. Try again later." }),
+});
+
+buyerRouter.use(authUser, requireRole("buyer"));
+buyerRouter.get("/notes", getCatalog);
+buyerRouter.get("/orders", getBuyerOrders);
+buyerRouter.post("/notes/:noteId/checkout", checkoutLimiter, createNoteCheckout);
+buyerRouter.post("/checkout/verify", verifyPaymentLimiter, verifyNoteCheckout);
+buyerRouter.get("/notes/:noteId/file", downloadPurchasedNote);
+buyerRouter.patch("/profile", updateBuyerProfile);
+buyerRouter.post("/support", supportLimiter, createBuyerSupportTicket);
+
+export default buyerRouter;

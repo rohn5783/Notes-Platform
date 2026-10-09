@@ -1,0 +1,3 @@
+/* Register page re-uses the shared auth styles from Login.css.
+   Add any register-specific overrides here. */
+@import '../Login/Login.css';
