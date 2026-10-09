@@ -1,4 +1,9 @@
-# Authentication roles
+# Backend configuration and authentication
+
+See the [project README](../README.md) for full-stack installation, Cloudinary
+and Razorpay setup, API routes, and deployment guidance.
+
+## Authentication roles
 
 Registration asks whether the person is a buyer or seller. Buyer signup is open.
 Seller signup requires the server-side `SELLER_REGISTRATION_CODE`; never expose
@@ -25,8 +30,8 @@ control.
 The application migrates accounts without a role to `buyer` at startup and
 installs its database indexes before listening for requests. Startup fails closed
 if MongoDB is unavailable or the one-seller index cannot be created. Authentication
-middleware reads the current role from MongoDB, and `requireRole("seller")` is
-available to guard seller-only API routes as those routes are added.
+middleware reads the current role from MongoDB. Buyer and seller API routes require
+the matching role.
 
 Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
