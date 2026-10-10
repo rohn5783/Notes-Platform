@@ -285,17 +285,24 @@ session cookie and the matching role.
 - Razorpay webhook requests are validated against the exact raw request body.
   Keep the webhook secret separate from the API key secret.
 
-## Build and lint
+## Build, lint, and backend tests
 
-Run frontend checks from the frontend directory:
+Run the frontend checks from the `frontend` directory:
 
 ```sh
 npm run build
 npm run lint
 ```
 
-The backend starts with `npm start`. The backend package currently does not define
-a project test suite.
+Run the backend API tests from the `backend` directory:
+
+```sh
+npm test
+```
+
+The backend tests use Node's built-in test runner and stub database lookups, so
+they do not require MongoDB or live Cloudinary, SMTP, or Razorpay credentials. The
+backend starts with `npm start`.
 
 ## Troubleshooting
 
