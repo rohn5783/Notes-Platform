@@ -118,7 +118,7 @@ store in production.
 | `CLIENT_ORIGIN` | Yes in production | Exact frontend origin allowed by CORS, such as `https://notes.example.com`. |
 | `TRUST_PROXY_HOPS` | When behind a proxy | Number of trusted proxy hops. Set this to match the deployment topology. |
 | `APP_URL` | Yes in production | Public frontend origin used in password-reset links. Production must use HTTPS. |
-| `SELLER_REGISTRATION_CODE` | Optional, one-time | Secret code for the single seller's registration. Keep server-side and remove it after seller creation. |
+| `SELLER_EMAIL` | For Google seller signup | Verified Google email allowed to create or link the single seller account. Keep it in the backend environment. |
 | `CLOUDINARY_CLOUD_NAME` | Yes for PDF storage | The Cloudinary product environment's **cloud name**. Use the identifier shown in Cloudinary, not the account or project display name. |
 | `CLOUDINARY_API_KEY` | Yes for PDF storage | Cloudinary API key for the same product environment. |
 | `CLOUDINARY_API_SECRET` | Yes for PDF storage | Cloudinary API secret. Never expose it to the browser. |
@@ -137,7 +137,9 @@ JavaScript origins (add any custom production domain too). Set its client ID as
 `GOOGLE_CLIENT_ID` in Render and `VITE_GOOGLE_CLIENT_ID` in Vercel. Vite embeds
 the `VITE_` value at build time, so redeploy the frontend after changing it.
 The backend verifies Google's ID token and the verified email before it creates
-or links an account. Google-created accounts start with the buyer role.
+or links an account. Google-created accounts get the buyer role, except for the
+email configured as `SELLER_EMAIL`, which can receive the seller role if the
+single seller account has not already been created.
 
 ### Cloudinary setup
 
@@ -178,25 +180,17 @@ Razorpay.
 
 ## Creating the one seller account
 
-Only one seller can exist. Buyers can register through the normal registration
-form. Choose one of these seller setup methods:
-
-### One-time registration code
-
-1. Set `SELLER_REGISTRATION_CODE` in the backend environment to a random value of
-   at least 32 characters.
-2. Give the code only to the authorized seller. They select **Seller** during
-   registration and enter the code.
-3. Remove the code from the backend environment after the account is created.
-
-The code is checked on the server and compared in constant time. A database
-partial unique index also prevents a second seller account if two registration
-requests race.
+Only one seller can exist. Buyers can register with email and password or
+Google. Set `SELLER_EMAIL` in the backend environment to the authorized seller's
+email; that person signs up or signs in through Google using the same verified
+address to receive the seller role. Password-based signup cannot create a seller
+account, and a database partial unique index prevents a second seller account if
+signups race.
 
 ### Operator provisioning
 
-Set `SELLER_USERNAME`, `SELLER_EMAIL`, and `SELLER_PASSWORD` as temporary backend
-environment secrets, then run:
+Set `SELLER_USERNAME` and `SELLER_PASSWORD` as temporary backend environment
+secrets, with `SELLER_EMAIL` set to the authorized seller address, then run:
 
 ```sh
 cd backend
@@ -205,15 +199,16 @@ npm run provision:seller
 
 The provisioning command requires a password of at least 12 characters, hashes it
 with bcrypt, refuses to overwrite an existing seller, and disconnects from
-MongoDB when it finishes. Remove the temporary environment values afterward.
+MongoDB when it finishes. Remove the temporary username and password values
+afterward.
 
 ## Application flows
 
 ### Authentication and roles
 
-- Registration supports buyer and seller account types. Buyer signup is open;
-  seller signup requires the one-time registration code, unless the operator
-  provisioning script is used.
+- Buyer signup is open through email and password or Google. Only the verified
+  Google identity matching `SELLER_EMAIL` can create the seller account; an
+  operator can also provision that account with the script above.
 - Passwords are bcrypt-hashed. Session JWTs are stored in an `httpOnly` cookie and
   are not returned in JSON.
 - API authorization checks the user's current database role. A buyer cannot use

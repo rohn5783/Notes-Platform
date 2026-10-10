@@ -35,19 +35,26 @@ function publicUser(user) {
   };
 }
 
-function hasValidSellerRegistrationCode(candidate) {
-  const configuredCode = process.env.SELLER_REGISTRATION_CODE ?? "";
-  if (typeof candidate !== "string") {
-    return false;
+function isConfiguredSellerEmail(email) {
+  const configuredEmail = process.env.SELLER_EMAIL?.trim().toLowerCase();
+  return Boolean(configuredEmail && email === configuredEmail);
+}
+
+async function promoteConfiguredSeller(user, email) {
+  if (!isConfiguredSellerEmail(email) || user.role === "seller") return;
+
+  const existingSeller = await User.exists({
+    role: "seller",
+    _id: { $ne: user._id },
+  });
+  if (existingSeller) {
+    const error = new Error("A seller account has already been created.");
+    error.code = "SELLER_EXISTS";
+    throw error;
   }
 
-  const configuredBytes = Buffer.from(configuredCode, "utf8");
-  const candidateBytes = Buffer.from(candidate, "utf8");
-  if (configuredBytes.length < 32 || candidateBytes.length !== configuredBytes.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(candidateBytes, configuredBytes);
+  user.role = "seller";
+  await user.save();
 }
 
 function startSession(user, res) {
@@ -84,8 +91,6 @@ export async function register(req, res) {
   const password =
     typeof req.body.password === "string" ? req.body.password : "";
   const requestedRole = req.body.role ?? "buyer";
-  const sellerRegistrationCode = req.body.sellerRegistrationCode;
-
   if (requestedRole !== "buyer" && requestedRole !== "seller") {
     return res.status(400).json({
       success: false,
@@ -93,13 +98,11 @@ export async function register(req, res) {
     });
   }
 
-  if (
-    requestedRole === "seller" &&
-    !hasValidSellerRegistrationCode(sellerRegistrationCode)
-  ) {
+  if (requestedRole === "seller") {
     return res.status(403).json({
       success: false,
-      message: "Seller registration requires a valid invitation code.",
+      message:
+        "Seller accounts can only be created by signing up with the configured Google account.",
     });
   }
 
@@ -286,11 +289,13 @@ export async function googleLogin(req, res) {
           // The required password is random and never disclosed or used for Google accounts.
           password: crypto.randomBytes(48).toString("base64url"),
           googleId,
-          role: "buyer",
+          role: isConfiguredSellerEmail(email) ? "seller" : "buyer",
         });
         user.tokenVersion = 0;
       }
     }
+
+    await promoteConfiguredSeller(user, email);
 
     return res.status(200).json({
       success: true,
@@ -298,6 +303,12 @@ export async function googleLogin(req, res) {
       ...startSession(user, res),
     });
   } catch (error) {
+    if (error?.code === "SELLER_EXISTS") {
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+      });
+    }
     if (error?.code === 11000) {
       // A simultaneous sign-in may have created or linked this same identity.
       try {
@@ -314,6 +325,17 @@ export async function googleLogin(req, res) {
           if (!user.googleId) {
             user.googleId = verifiedGoogleId;
             await user.save();
+          }
+          try {
+            await promoteConfiguredSeller(user, verifiedEmail);
+          } catch (promotionError) {
+            if (promotionError?.code === "SELLER_EXISTS") {
+              return res.status(409).json({
+                success: false,
+                message: promotionError.message,
+              });
+            }
+            throw promotionError;
           }
           return res.status(200).json({
             success: true,

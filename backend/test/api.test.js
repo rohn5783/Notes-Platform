@@ -116,7 +116,7 @@ test("registration rejects malformed account details before database access", as
   assert.match((await response.json()).message, /username/i);
 });
 
-test("seller registration requires a configured invitation code", async () => {
+test("password registration cannot create a seller account", async () => {
   const response = await request("/api/auth/register", {
     method: "POST",
     body: JSON.stringify({

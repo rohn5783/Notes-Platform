@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import ThemeToggle from '../../components/ThemeToggle';
+import GoogleSignInButton from '../../components/GoogleSignInButton';
 import useTheme from '../../hooks/useTheme';
 import './Register.css';
 
 export default function Register() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [darkMode, toggleTheme] = useTheme();
 
@@ -14,22 +15,27 @@ export default function Register() {
     username: '',
     email: '',
     password: '',
-    role: 'buyer',
-    sellerRegistrationCode: '',
   });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   function handleChange(e) {
-    setForm((current) => ({
-      ...current,
-      [e.target.name]: e.target.value,
-      ...(e.target.name === 'role' && e.target.value === 'buyer'
-        ? { sellerRegistrationCode: '' }
-        : {}),
-    }));
+    setForm((current) => ({ ...current, [e.target.name]: e.target.value }));
     if (error) setError('');
+  }
+
+  async function handleGoogleCredential(credential) {
+    setSubmitting(true);
+    setError('');
+    try {
+      const data = await loginWithGoogle(credential);
+      navigate(data.user.role === 'seller' ? '/seller' : '/');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleSubmit(e) {
@@ -58,7 +64,7 @@ export default function Register() {
             </svg>
           </div>
           <h1>Create account</h1>
-          <p className="auth-subtitle">Start organizing your notes today</p>
+          <p className="auth-subtitle">Create your account to get started</p>
         </div>
 
         {error && (
@@ -70,55 +76,13 @@ export default function Register() {
           </div>
         )}
 
+        <GoogleSignInButton
+          onCredential={handleGoogleCredential}
+          disabled={submitting}
+        />
+        <div className="auth-divider"><span>or sign up with email</span></div>
+
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
-          <fieldset className="form-group account-type-group">
-            <legend>Account type</legend>
-            <div className="account-type-options">
-              <label className={`account-type-option${form.role === 'buyer' ? ' selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="buyer"
-                  checked={form.role === 'buyer'}
-                  onChange={handleChange}
-                />
-                <span>
-                  <strong>Buyer</strong>
-                  <small>Create a buyer account</small>
-                </span>
-              </label>
-              <label className={`account-type-option${form.role === 'seller' ? ' selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="seller"
-                  checked={form.role === 'seller'}
-                  onChange={handleChange}
-                />
-                <span>
-                  <strong>Seller</strong>
-                  <small>Invitation code required</small>
-                </span>
-              </label>
-            </div>
-          </fieldset>
-
-          {form.role === 'seller' && (
-            <div className="form-group">
-              <label htmlFor="seller-registration-code">Seller invitation code</label>
-              <input
-                id="seller-registration-code"
-                name="sellerRegistrationCode"
-                type="password"
-                autoComplete="off"
-                placeholder="Enter your one-time code"
-                value={form.sellerRegistrationCode}
-                onChange={handleChange}
-                required
-              />
-            </div>
-          )}
-
           <div className="form-group">
             <label htmlFor="register-username">Username</label>
             <input

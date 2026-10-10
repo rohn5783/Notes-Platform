@@ -5,27 +5,27 @@ and Razorpay setup, API routes, and deployment guidance.
 
 ## Authentication roles
 
-Registration asks whether the person is a buyer or seller. Buyer signup is open.
-Seller signup requires the server-side `SELLER_REGISTRATION_CODE`; never expose
-that secret in frontend code. The user collection has a database-level partial
-unique index that permits at most one seller account, including during concurrent
-signups.
+Buyer signup is open. Seller accounts can only be created or linked through
+Google sign-in when Google's verified email matches the server-side
+`SELLER_EMAIL`. Set this value only in the backend environment. The user
+collection has a database-level partial unique index that permits at most one
+seller account, including during concurrent signups.
 
 ## Provision the seller account
 
-For seller signup, set a one-time `SELLER_REGISTRATION_CODE` with at least 32
-random characters in the backend environment. Give it only to the authorized
-seller, then remove it after the seller account has been created. The server
-compares the code in constant time and refuses further seller signup once the
-single seller slot is filled.
+Set `SELLER_EMAIL` to the authorized seller's email address in the backend
+environment. The seller must sign in through Google with that verified address.
+Password-based signup always creates a buyer account, and Google signup for any
+other email creates a buyer account. The server and database both enforce the
+single-seller limit.
 
 Alternatively, create the seller from a trusted operator environment by setting
-`SELLER_USERNAME`, `SELLER_EMAIL`, and `SELLER_PASSWORD` as one-time secrets and
-running `npm run provision:seller` from this directory. Use a unique, random
-password with at least 12 characters and remove the one-time secrets afterward.
-The command refuses to overwrite an existing seller and hashes the password with
-the same bcrypt configuration used by normal accounts. Never add secrets to source
-control.
+`SELLER_USERNAME` and `SELLER_PASSWORD` temporarily, with `SELLER_EMAIL` set to
+the authorized seller address, then run `npm run provision:seller` from this
+directory. Use a unique, random password with at least 12 characters and remove
+the username and password values afterward. The command refuses to overwrite an
+existing seller and hashes the password with the same bcrypt configuration used
+by normal accounts. Never add secrets to source control.
 
 The application migrates accounts without a role to `buyer` at startup and
 installs its database indexes before listening for requests. Startup fails closed

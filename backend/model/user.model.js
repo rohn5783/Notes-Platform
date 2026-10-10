@@ -41,7 +41,6 @@ const userSchema = new mongoose.Schema(
       enum: ["buyer", "seller"],
       default: "buyer",
       required: true,
-      immutable: true,
     },
     resetPasswordToken: {
       type: String,
