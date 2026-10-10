@@ -304,6 +304,20 @@ The backend tests use Node's built-in test runner and stub database lookups, so
 they do not require MongoDB or live Cloudinary, SMTP, or Razorpay credentials. The
 backend starts with `npm start`.
 
+## Deploying the Vercel frontend with the Render backend
+
+The root [`vercel.json`](vercel.json) builds `frontend` as a Vite service. Vercel
+forwards `/api/*` requests to `https://notes-platform-6yp8.onrender.com/api/*`;
+other paths go to the frontend, with a fallback for client-side routes. Connect
+the repository to Vercel with its root directory set to the repository root and
+set the project framework to **Services**.
+
+Set the backend environment variables from `backend/.env.example` in Render's
+environment settings, keeping secrets there. Set `CLIENT_ORIGIN` and `APP_URL` to
+the deployed frontend's HTTPS origin, and configure `TRUST_PROXY_HOPS` for the
+Render proxy topology. The frontend keeps using same-origin `/api` requests, so
+the browser session cookie remains first-party.
+
 ## Troubleshooting
 
 | Symptom | Check |
