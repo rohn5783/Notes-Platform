@@ -306,11 +306,13 @@ backend starts with `npm start`.
 
 ## Deploying the Vercel frontend with the Render backend
 
-The root [`vercel.json`](vercel.json) builds `frontend` as a Vite service. Vercel
-forwards `/api/*` requests to `https://notes-platform-6yp8.onrender.com/api/*`;
-other paths go to the frontend, with a fallback for client-side routes. Connect
-the repository to Vercel with its root directory set to the repository root and
-set the project framework to **Services**.
+The root [`vercel.json`](vercel.json) configures the Vercel Services deployment.
+[`frontend/vercel.json`](frontend/vercel.json) also configures a standalone Vite
+deployment when Vercel's project root is set to `frontend`. Both forward `/api/*`
+requests to `https://notes-platform-6yp8.onrender.com/api/*` and send other paths
+to the frontend, with a fallback for client-side routes. For the Services setup,
+connect the repository with its root directory set to the repository root and set
+the project framework to **Services**.
 
 Set the backend environment variables from `backend/.env.example` in Render's
 environment settings, keeping secrets there. Set both `CLIENT_ORIGIN` and
