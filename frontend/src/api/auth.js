@@ -32,6 +32,13 @@ export function loginUser({ email, password }) {
   });
 }
 
+export function googleLoginUser(credential) {
+  return request('/google', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  });
+}
+
 export function logoutUser() {
   return request('/logout', { method: 'POST' });
 }

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import ThemeToggle from '../../components/ThemeToggle';
+import GoogleSignInButton from '../../components/GoogleSignInButton';
 import useTheme from '../../hooks/useTheme';
 import './Login.css';
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [darkMode, toggleTheme] = useTheme();
 
@@ -26,6 +27,19 @@ export default function Login() {
     setError('');
     try {
       await login(form);
+      navigate('/');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGoogleCredential(credential) {
+    setSubmitting(true);
+    setError('');
+    try {
+      await loginWithGoogle(credential);
       navigate('/');
     } catch (err) {
       setError(err.message);
@@ -120,6 +134,12 @@ export default function Login() {
             )}
           </button>
         </form>
+
+        <div className="auth-divider"><span>or continue with</span></div>
+        <GoogleSignInButton
+          onCredential={handleGoogleCredential}
+          disabled={submitting}
+        />
 
         <p className="auth-footer">
           Don&apos;t have an account? <Link to="/register">Create one</Link>

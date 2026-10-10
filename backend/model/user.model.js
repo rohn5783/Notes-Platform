@@ -25,6 +25,10 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 254,
     },
+    googleId: {
+      type: String,
+      select: false,
+    },
     password: {
       type: String,
       required: true,
@@ -55,6 +59,15 @@ const userSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+);
+
+userSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: "string" } },
+    name: "unique_google_id",
+  },
 );
 
 // The database enforces the one-seller rule, including concurrent provisioning.

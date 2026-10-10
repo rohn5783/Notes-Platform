@@ -358,6 +358,56 @@
   cursor: not-allowed;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  color: #6b7280;
+  font-size: 0.8rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: #e5e7eb;
+}
+
+.google-signin {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.google-signin > div {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.google-signin-disabled {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.google-signin-error {
+  margin: 0.5rem 0 0;
+  color: #b91c1c;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.dark-mode .auth-divider {
+  color: #a1a1aa;
+}
+
+.dark-mode .auth-divider::before,
+.dark-mode .auth-divider::after {
+  background: #3f3f46;
+}
+
 /* Spinner */
 .spinner {
   width: 18px;

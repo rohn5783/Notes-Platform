@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { OAuth2Client } from "google-auth-library";
 import User from "../model/user.model.js";
 import { sendMail } from "../config/mailer.js";
 
@@ -207,6 +208,132 @@ export async function login(req, res) {
     return res
       .status(500)
       .json({ success: false, message: "Unable to log in." });
+  }
+}
+
+export async function googleLogin(req, res) {
+  if (!hasJwtSecret(res)) return;
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    return res.status(503).json({
+      success: false,
+      message: "Google sign-in is not configured.",
+    });
+  }
+
+  const credential =
+    typeof req.body.credential === "string" ? req.body.credential : "";
+  if (!credential || credential.length > 8192) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid Google credential is required.",
+    });
+  }
+
+  let verifiedGoogleId = "";
+  let verifiedEmail = "";
+  try {
+    const ticket = await new OAuth2Client(clientId).verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    const profile = ticket.getPayload();
+    const googleId = profile?.sub;
+    const email = profile?.email?.trim().toLowerCase();
+
+    if (
+      !googleId ||
+      !email ||
+      email.length > 254 ||
+      !/^\S+@\S+\.\S+$/.test(email) ||
+      profile.email_verified !== true
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Google could not verify this account.",
+      });
+    }
+    verifiedGoogleId = googleId;
+    verifiedEmail = email;
+
+    let user = await User.findOne({ googleId }).select(
+      "+googleId +tokenVersion",
+    );
+    if (!user) {
+      user = await User.findOne({ email }).select("+googleId +tokenVersion");
+      if (user) {
+        if (user.googleId && user.googleId !== googleId) {
+          return res.status(409).json({
+            success: false,
+            message: "This email is linked to a different Google account.",
+          });
+        }
+        user.googleId = googleId;
+        await user.save();
+      } else {
+        const localPart = email.split("@")[0];
+        const baseUsername = localPart
+          .replace(/[^a-zA-Z0-9_]/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 17) || "google_user";
+        const username = `${baseUsername}_${crypto.randomBytes(5).toString("hex")}`;
+
+        user = await User.create({
+          username,
+          displayName: (profile.name || "").slice(0, 80),
+          email,
+          // The required password is random and never disclosed or used for Google accounts.
+          password: crypto.randomBytes(48).toString("base64url"),
+          googleId,
+          role: "buyer",
+        });
+        user.tokenVersion = 0;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Google sign-in successful.",
+      ...startSession(user, res),
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      // A simultaneous sign-in may have created or linked this same identity.
+      try {
+        const user = await User.findOne({
+          $or: [{ googleId: verifiedGoogleId }, { email: verifiedEmail }],
+        }).select("+googleId +tokenVersion");
+        if (user) {
+          if (user.googleId && user.googleId !== verifiedGoogleId) {
+            return res.status(409).json({
+              success: false,
+              message: "This email is linked to a different Google account.",
+            });
+          }
+          if (!user.googleId) {
+            user.googleId = verifiedGoogleId;
+            await user.save();
+          }
+          return res.status(200).json({
+            success: true,
+            message: "Google sign-in successful.",
+            ...startSession(user, res),
+          });
+        }
+      } catch {
+        // Fall through to the generic conflict response.
+      }
+      return res.status(409).json({
+        success: false,
+        message: "This Google account could not be linked. Please try again.",
+      });
+    }
+    console.error("Google sign-in failed:", error?.message);
+    return res.status(401).json({
+      success: false,
+      message: "Unable to verify Google sign-in. Please try again.",
+    });
   }
 }
 

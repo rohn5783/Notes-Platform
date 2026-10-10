@@ -27,7 +27,7 @@ provide profile settings and customer support.
 | Frontend | React, React Router, Vite |
 | API | Node.js, Express |
 | Database | MongoDB, Mongoose |
-| Authentication | JWT in an `httpOnly` cookie, bcrypt password hashes |
+| Authentication | Google Identity Services and password login; JWT in an `httpOnly` cookie, bcrypt password hashes |
 | PDF storage | Cloudinary authenticated raw assets |
 | Checkout | Razorpay Standard Checkout and Razorpay Node SDK |
 | Email | Nodemailer with SMTP |
@@ -114,6 +114,7 @@ store in production.
 | `NODE_ENV` | Yes in production | Set to `production` so session cookies are marked `Secure`. |
 | `MONGO_URI` | Yes | MongoDB connection string. |
 | `JWT_SECRET` | Yes | Secret used to sign session tokens. Use a long random value. |
+| `GOOGLE_CLIENT_ID` | For Google sign-in | Google OAuth 2.0 Web client ID. Configure the same value in the backend environment and Vite as `VITE_GOOGLE_CLIENT_ID`. |
 | `CLIENT_ORIGIN` | Yes in production | Exact frontend origin allowed by CORS, such as `https://notes.example.com`. |
 | `TRUST_PROXY_HOPS` | When behind a proxy | Number of trusted proxy hops. Set this to match the deployment topology. |
 | `APP_URL` | Yes in production | Public frontend origin used in password-reset links. Production must use HTTPS. |
@@ -127,6 +128,16 @@ store in production.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | For email | SMTP server configuration for reset emails and support notifications. |
 | `MAIL_FROM_NAME`, `MAIL_FROM_EMAIL` | No | Sender identity for email. Defaults are provided by the mailer. |
 | `SUPPORT_EMAIL` | For support notifications | Destination for customer-service notifications. Tickets are saved even if notification email is unavailable. |
+
+### Google sign-in setup
+
+Create a Google OAuth 2.0 client with application type **Web application**. Add
+`http://localhost:5173` and `https://notes-platform-five.vercel.app` as authorized
+JavaScript origins (add any custom production domain too). Set its client ID as
+`GOOGLE_CLIENT_ID` in Render and `VITE_GOOGLE_CLIENT_ID` in Vercel. Vite embeds
+the `VITE_` value at build time, so redeploy the frontend after changing it.
+The backend verifies Google's ID token and the verified email before it creates
+or links an account. Google-created accounts start with the buyer role.
 
 ### Cloudinary setup
 
