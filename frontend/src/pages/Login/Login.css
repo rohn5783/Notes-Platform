@@ -375,16 +375,68 @@
   background: #e5e7eb;
 }
 
-.google-signin {
-  display: flex;
-  justify-content: center;
-  min-height: 40px;
+.google-signin-shell {
+  width: 100%;
+  padding: 0.55rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #fff 0%, #f9fafb 100%);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.045);
 }
 
-.google-signin > div {
+.google-signin {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+
+.google-signin-button {
   width: 100%;
   display: flex;
   justify-content: center;
+}
+
+.google-signin-placeholder {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #dadce0;
+  border-radius: 999px;
+  background: #fff;
+  color: #3c4043;
+  font-family: Arial, sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.google-signin-placeholder:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.google-mark {
+  color: #4285f4;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.google-signin-loading {
+  position: absolute;
+  right: 0.9rem;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid #d1d5db;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
 }
 
 .google-signin-disabled {
@@ -392,10 +444,11 @@
   opacity: 0.6;
 }
 
-.google-signin-error {
-  margin: 0.5rem 0 0;
-  color: #b91c1c;
-  font-size: 0.8rem;
+.google-signin-message {
+  margin: 0.6rem 0 0;
+  color: #6b7280;
+  font-size: 0.75rem;
+  line-height: 1.4;
   text-align: center;
 }
 
@@ -406,6 +459,22 @@
 .dark-mode .auth-divider::before,
 .dark-mode .auth-divider::after {
   background: #3f3f46;
+}
+
+.dark-mode .google-signin-shell {
+  border-color: #3f3f46;
+  background: linear-gradient(145deg, #242424 0%, #1c1c1c 100%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.dark-mode .google-signin-placeholder {
+  border-color: #5f6368;
+  background: #292a2d;
+  color: #e8eaed;
+}
+
+.dark-mode .google-signin-message {
+  color: #a1a1aa;
 }
 
 /* Spinner */

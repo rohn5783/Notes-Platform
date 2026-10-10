@@ -38,6 +38,7 @@ export default function GoogleSignInButton({ onCredential, disabled = false }) {
   const buttonRef = useRef(null);
   const onCredentialRef = useRef(onCredential);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   useEffect(() => {
@@ -67,12 +68,16 @@ export default function GoogleSignInButton({ onCredential, disabled = false }) {
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
-          shape: 'rectangular',
+          shape: 'pill',
           width: Math.min(320, Math.floor(buttonElement.clientWidth || 320)),
         });
+        setLoading(false);
       })
       .catch((loadError) => {
-        if (active) setError(loadError.message);
+        if (active) {
+          setError(loadError.message);
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -90,11 +95,23 @@ export default function GoogleSignInButton({ onCredential, disabled = false }) {
   }, [disabled]);
 
   return (
-    <div className="google-signin">
-      <div ref={buttonRef} className={disabled ? 'google-signin-disabled' : ''} />
+    <div className="google-signin-shell">
+      <div className={`google-signin${disabled ? ' google-signin-disabled' : ''}`}>
+        {clientId ? (
+          <div ref={buttonRef} className="google-signin-button" />
+        ) : (
+          <button className="google-signin-placeholder" type="button" disabled>
+            <span className="google-mark" aria-hidden="true">G</span>
+            <span>Continue with Google</span>
+          </button>
+        )}
+        {loading && <span className="google-signin-loading" aria-hidden="true" />}
+      </div>
       {(error || !clientId) && (
-        <p className="google-signin-error" role="status">
-          {error || 'Google sign-in is not configured.'}
+        <p className="google-signin-message" role="status">
+          {error || (import.meta.env.DEV
+            ? 'Add VITE_GOOGLE_CLIENT_ID to frontend/.env.local to enable Google sign-in.'
+            : 'Google sign-in is temporarily unavailable.')}
         </p>
       )}
     </div>
