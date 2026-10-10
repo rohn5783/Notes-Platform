@@ -15,3 +15,11 @@ npm run lint
 
 The Vite development server proxies `/api` requests to `http://localhost:3000`.
 Configure the backend before using authenticated features.
+
+## WhatsApp support widget
+
+Set `WHATSAPP_SUPPORT_PHONE` in the backend environment to the support number
+with its country code (for example, `919876543210`). The backend exposes this
+public number through `/api/config/public`; the frontend does not need its own
+environment variable. The floating click-to-chat widget is hidden when the
+number is missing or invalid and opens a standard `wa.me` link in a new tab.

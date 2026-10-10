@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/useAuth';
+import { getPublicConfig } from './api/publicConfig';
 import Login from './pages/Login/Login';
 import Register from './pages/Register/Register';
 import ForgotPassword from './pages/ForgotPassword/ForgotPassword';
@@ -15,6 +17,7 @@ import BuyerOverview from './pages/BuyerDashboard/BuyerOverview';
 import BuyerNotes from './pages/BuyerDashboard/BuyerNotes';
 import BuyerSettings from './pages/BuyerDashboard/BuyerSettings';
 import BuyerSupport from './pages/BuyerDashboard/BuyerSupport';
+import WhatsAppSupportWidget from './components/WhatsAppSupportWidget';
 
 function PrivateRoute({ children, role }) {
   const { user, loading } = useAuth();
@@ -32,6 +35,23 @@ function GuestRoute({ children }) {
 }
 
 export default function App() {
+  const [whatsappSupportPhone, setWhatsappSupportPhone] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    getPublicConfig()
+      .then((config) => {
+        if (active) setWhatsappSupportPhone(config.whatsappSupportPhone || '');
+      })
+      .catch(() => {
+        if (active) setWhatsappSupportPhone('');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <BrowserRouter>
       <Routes>
@@ -96,6 +116,9 @@ export default function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <WhatsAppSupportWidget
+        phoneNumber={whatsappSupportPhone}
+      />
     </BrowserRouter>
   );
 }

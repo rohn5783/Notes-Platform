@@ -36,6 +36,7 @@ the matching role.
 Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
 `APP_URL`, `GOOGLE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
+`WHATSAPP_SUPPORT_PHONE` (when the floating WhatsApp widget is enabled),
 the Cloudinary cloud name/API key/API secret, the three
 Razorpay credentials, and the appropriate `TRUST_PROXY_HOPS` value for the proxy
 setup. Keep Cloudinary and Razorpay secrets only in the backend secret store. PDFs are uploaded as authenticated raw

@@ -119,6 +119,7 @@ store in production.
 | `TRUST_PROXY_HOPS` | When behind a proxy | Number of trusted proxy hops. Set this to match the deployment topology. |
 | `APP_URL` | Yes in production | Public frontend origin used in password-reset links. Production must use HTTPS. |
 | `SELLER_EMAIL` | For Google seller signup | Verified Google email allowed to create or link the single seller account. Keep it in the backend environment. |
+| `WHATSAPP_SUPPORT_PHONE` | For the support widget | Support number in international format with country code, such as `919876543210`. Exposed to the frontend through the public config endpoint. |
 | `CLOUDINARY_CLOUD_NAME` | Yes for PDF storage | The Cloudinary product environment's **cloud name**. Use the identifier shown in Cloudinary, not the account or project display name. |
 | `CLOUDINARY_API_KEY` | Yes for PDF storage | Cloudinary API key for the same product environment. |
 | `CLOUDINARY_API_SECRET` | Yes for PDF storage | Cloudinary API secret. Never expose it to the browser. |
@@ -252,6 +253,7 @@ session cookie and the matching role.
 | `GET` | `/api/auth/me` | Return the current user profile. |
 | `POST` | `/api/auth/forgot-password` | Request a password-reset email. |
 | `POST` | `/api/auth/reset-password` | Reset password using a valid token. |
+| `GET` | `/api/config/public` | Public frontend settings, including the WhatsApp support phone number. |
 | `GET` | `/api/buyer/notes` | List published notes available to buyers. |
 | `POST` | `/api/buyer/notes/:noteId/checkout` | Create or resume checkout for a note. |
 | `POST` | `/api/buyer/checkout/verify` | Verify checkout and query Razorpay payment status. |

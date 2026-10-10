@@ -57,6 +57,14 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+app.get("/api/config/public", (_req, res) => {
+  const configuredPhone = process.env.WHATSAPP_SUPPORT_PHONE ?? "";
+  const phoneNumber = configuredPhone.replace(/\D/g, "");
+  const validPhoneNumber = /^\d{7,15}$/.test(phoneNumber) ? phoneNumber : "";
+
+  return res.json({ whatsappSupportPhone: validPhoneNumber });
+});
+
 app.use("/api/auth", authRouter);
 app.use("/api/buyer", buyerRouter);
 app.use("/api/seller", sellerRouter);
