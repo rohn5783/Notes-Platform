@@ -313,10 +313,10 @@ the repository to Vercel with its root directory set to the repository root and
 set the project framework to **Services**.
 
 Set the backend environment variables from `backend/.env.example` in Render's
-environment settings, keeping secrets there. Set `CLIENT_ORIGIN` and `APP_URL` to
-the deployed frontend's HTTPS origin, and configure `TRUST_PROXY_HOPS` for the
-Render proxy topology. The frontend keeps using same-origin `/api` requests, so
-the browser session cookie remains first-party.
+environment settings, keeping secrets there. Set both `CLIENT_ORIGIN` and
+`APP_URL` to `https://notes-platform-five.vercel.app`, and configure
+`TRUST_PROXY_HOPS` for the Render proxy topology. The frontend keeps using
+same-origin `/api` requests, so the browser session cookie remains first-party.
 
 ## Troubleshooting
 
