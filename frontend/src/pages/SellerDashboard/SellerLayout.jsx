@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import useTheme from '../../hooks/useTheme';
 import './SellerDashboard.css';
@@ -14,7 +15,11 @@ const navigation = [
 export default function SellerLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [darkMode, toggleTheme] = useTheme();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => setMobileMenuOpen(false), [pathname]);
 
   async function handleLogout() {
     try {
@@ -40,33 +45,46 @@ export default function SellerLayout() {
               <span className="seller-brand-badge">SELLER STUDIO</span>
             </div>
           </NavLink>
+          <button
+            type="button"
+            className="seller-mobile-menu-toggle"
+            aria-label={mobileMenuOpen ? 'Close dashboard navigation' : 'Open dashboard navigation'}
+            aria-controls="seller-mobile-navigation"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">{mobileMenuOpen ? 'close' : 'menu'}</span>
+          </button>
         </div>
 
-        <div className="seller-nav-section">
-          <p className="seller-nav-label">CREATOR STUDIO</p>
-          <nav className="seller-nav" aria-label="Seller navigation">
-            {navigation.map(({ to, label, end, icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) => `seller-nav-link${isActive ? ' active' : ''}`}
-              >
-                <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">{icon}</span>
-                <span className="seller-nav-text">{label}</span>
+        <div id="seller-mobile-navigation" className={`seller-nav-content${mobileMenuOpen ? ' open' : ''}`}>
+          <div className="seller-nav-section">
+            <p className="seller-nav-label">CREATOR STUDIO</p>
+            <nav className="seller-nav" aria-label="Seller navigation">
+              {navigation.map(({ to, label, end, icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) => `seller-nav-link${isActive ? ' active' : ''}`}
+                >
+                  <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">{icon}</span>
+                  <span className="seller-nav-text">{label}</span>
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+
+          <div className="seller-nav-section">
+            <p className="seller-nav-label">EXPLORE</p>
+            <nav className="seller-nav">
+              <NavLink to="/" className="seller-nav-link" onClick={() => setMobileMenuOpen(false)}>
+                <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">explore</span>
+                <span className="seller-nav-text">Discover Library</span>
               </NavLink>
-            ))}
-          </nav>
-        </div>
-
-        <div className="seller-nav-section">
-          <p className="seller-nav-label">EXPLORE</p>
-          <nav className="seller-nav">
-            <NavLink to="/" className="seller-nav-link">
-              <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">explore</span>
-              <span className="seller-nav-text">Discover Library</span>
-            </NavLink>
-          </nav>
+            </nav>
+          </div>
         </div>
 
         <div className="seller-sidebar-footer">

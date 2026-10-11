@@ -1776,6 +1776,70 @@
   }
 }
 
+.seller-nav-content {
+  display: contents;
+}
+
+.seller-mobile-menu-toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .seller-brand-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    margin-bottom: 0;
+  }
+
+  .seller-mobile-menu-toggle {
+    display: grid;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border: 1px solid var(--seller-border);
+    border-radius: 12px;
+    background: var(--seller-surface-high);
+    color: var(--seller-text);
+    cursor: pointer;
+  }
+
+  .seller-mobile-menu-toggle:hover {
+    border-color: var(--seller-accent);
+    color: var(--seller-accent-light);
+  }
+
+  .seller-mobile-menu-toggle:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--seller-accent) 45%, transparent);
+    outline-offset: 2px;
+  }
+
+  .seller-nav-content {
+    display: none;
+    width: 100%;
+    padding-top: 1rem;
+  }
+
+  .seller-nav-content.open {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .seller-nav-content .seller-nav {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .seller-nav-content .seller-nav-link {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+}
+
 .seller-pagination {
   display: flex;
   justify-content: center;
