@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
 export default function useTheme() {
-  const [darkMode, setDarkMode] = useState(
-    () => window.localStorage.getItem('notes-platform-theme') === 'dark',
-  );
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = window.localStorage.getItem('notes-platform-theme');
+    return saved !== null ? saved === 'dark' : true;
+  });
 
   function toggleTheme() {
     setDarkMode((current) => {

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 import {
   forgotPassword,
   googleLogin,
@@ -12,8 +12,8 @@ import {
 import { authUser } from "../middleware/auth.middleware.js";
 
 const authRouter = Router();
-const createLimiter = (windowMs, limit, message) =>
-  rateLimit({
+const createLimiter = (namespace, windowMs, limit, message) =>
+  createApiRateLimit(namespace, {
     windowMs,
     limit,
     standardHeaders: "draft-8",
@@ -22,26 +22,31 @@ const createLimiter = (windowMs, limit, message) =>
   });
 
 const registrationLimiter = createLimiter(
+  "auth-register",
   15 * 60 * 1000,
   10,
   "Too many registration attempts. Try again later.",
 );
 const loginLimiter = createLimiter(
+  "auth-login",
   15 * 60 * 1000,
   10,
   "Too many sign-in attempts. Try again later.",
 );
 const googleLoginLimiter = createLimiter(
+  "auth-google",
   15 * 60 * 1000,
   20,
   "Too many Google sign-in attempts. Try again later.",
 );
 const forgotPasswordLimiter = createLimiter(
+  "auth-forgot-password",
   15 * 60 * 1000,
   5,
   "Too many reset-link requests. Try again later.",
 );
 const resetPasswordLimiter = createLimiter(
+  "auth-reset-password",
   15 * 60 * 1000,
   10,
   "Too many password-reset attempts. Try again later.",

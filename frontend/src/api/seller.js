@@ -27,7 +27,7 @@ async function sellerRequest(endpoint, options = {}) {
 export const getSellerDashboard = () => sellerRequest('/dashboard');
 export const getSellerNotes = () => sellerRequest('/notes');
 export const getSellerOrders = () => sellerRequest('/orders');
-export const getSellerPayments = () => sellerRequest('/payments');
+export const getSellerPayments = (page = 1) => sellerRequest(`/payments?page=${encodeURIComponent(page)}`);
 
 export function createSellerNote(note) {
   return sellerRequest('/notes', { method: 'POST', body: JSON.stringify(note) });

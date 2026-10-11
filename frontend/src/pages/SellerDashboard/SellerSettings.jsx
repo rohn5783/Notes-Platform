@@ -52,7 +52,7 @@ export default function SellerSettings() {
   return (
     <div className="seller-page">
       <div className="seller-page-heading">
-        <div><p className="seller-eyebrow">Account</p><h1>Settings & customer service</h1><p className="seller-muted">Update your seller profile or contact support.</p></div>
+        <div><p className="nv-eyebrow">Account</p><h1 className="nv-page-title">Settings &amp; support</h1><p className="seller-muted">Manage your profile and contact customer support.</p></div>
       </div>
 
       <section className="seller-panel seller-settings-panel">

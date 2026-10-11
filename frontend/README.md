@@ -23,3 +23,7 @@ with its country code (for example, `919876543210`). The backend exposes this
 public number through `/api/config/public`; the frontend does not need its own
 environment variable. The floating click-to-chat widget is hidden when the
 number is missing or invalid and opens a standard `wa.me` link in a new tab.
+
+Google sign-in uses the public client ID returned by `/api/config/public`. Set
+`GOOGLE_CLIENT_ID` in the backend environment; do not put a Google client secret
+in a `VITE_` variable or frontend environment file.

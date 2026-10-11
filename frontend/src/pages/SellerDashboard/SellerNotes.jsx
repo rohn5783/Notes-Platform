@@ -17,55 +17,97 @@ function parsePriceCents(value) {
   return Number(rupees) * 100 + Number(paise.padEnd(2, '0'));
 }
 
+const emptyForm = {
+  title: '',
+  subject: '',
+  description: '',
+  price: '',
+  promoCode: '',
+  discountPercent: '',
+};
+
 export default function SellerNotes() {
   const [notes, setNotes] = useState([]);
-  const [form, setForm] = useState({ title: '', subject: '', description: '', price: '' });
+  const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [notesLoading, setNotesLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const formElement = useRef(null);
+  const fileInputRef = useRef(null);
 
   const loadNotes = useCallback(async () => {
     const data = await getSellerNotes();
-    setNotes(data.notes);
+    setNotes(data.notes || []);
   }, []);
 
   useEffect(() => {
     let active = true;
     getSellerNotes()
-      .then((data) => { if (active) setNotes(data.notes); })
-      .catch((requestError) => { if (active) setError(requestError.message); });
-    return () => { active = false; };
+      .then((data) => {
+        if (active) setNotes(data.notes || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setNotesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  function handleFileSelect(selectedFile) {
+    if (!selectedFile) return;
+    if (selectedFile.type !== 'application/pdf' && !selectedFile.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please select a PDF document.');
+      return;
+    }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setError('The PDF must be 10 MB or smaller.');
+      return;
+    }
+    setError('');
+    setFile(selectedFile);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     setNotice('');
+
     const priceCents = parsePriceCents(form.price);
     if (priceCents === null) {
-      setError('Enter a price with up to two decimal places.');
+      setError('Enter a valid price in rupees. Use 0 for a free note.');
       return;
     }
-    if (!file || file.type !== 'application/pdf' || file.size > 10 * 1024 * 1024) {
-      setError('Choose a PDF file no larger than 10 MB.');
+    if (!file) {
+      setError('Attach a PDF before publishing.');
+      return;
+    }
+    if (Boolean(form.promoCode.trim()) !== Boolean(form.discountPercent.trim())) {
+      setError('Enter both the promo code and its discount percentage, or leave both blank.');
       return;
     }
 
     setLoading(true);
     try {
       const created = await createSellerNote({
-        title: form.title,
-        subject: form.subject,
-        description: form.description,
+        title: form.title.trim(),
+        subject: form.subject.trim(),
+        description: form.description.trim(),
         priceCents,
+        promoCode: form.promoCode.trim().toUpperCase(),
+        discountPercent: form.discountPercent ? Number(form.discountPercent) : null,
       });
+
       await uploadSellerNoteFile(created.note._id, file);
-      setForm({ title: '', subject: '', description: '', price: '' });
+      setNotice('Your note is published in the marketplace.');
+      setForm(emptyForm);
       setFile(null);
-      formElement.current?.reset();
-      setNotice('Your note was uploaded and published.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
       await loadNotes();
     } catch (requestError) {
       setError(requestError.message);
@@ -76,88 +118,252 @@ export default function SellerNotes() {
   }
 
   async function handleDelete(noteId) {
-    if (!window.confirm('Delete this note and its uploaded PDF?')) return;
+    if (!window.confirm('Delete this note?')) return;
     setError('');
+    setNotice('');
     try {
       await deleteSellerNote(noteId);
-      setNotes((current) => current.filter((note) => note._id !== noteId));
+      setNotice('Note deleted.');
+      await loadNotes();
     } catch (requestError) {
       setError(requestError.message);
     }
   }
 
+  const publishedNotes = notes.filter((note) => note.status === 'published');
+  const previewPriceCents = parsePriceCents(form.price);
+  const discountPercent = Number(form.discountPercent);
+  const discountedPriceCents = previewPriceCents === null || !Number.isInteger(discountPercent)
+    ? null
+    : Math.floor(previewPriceCents * (100 - discountPercent) / 100);
+
   return (
-    <div className="seller-page">
-      <div className="seller-page-heading">
+    <div className="seller-page nv-upload-page">
+      <div className="seller-page-heading nv-dash-header">
         <div>
-          <p className="seller-eyebrow">Your catalog</p>
-          <h1>Upload notes</h1>
-          <p className="seller-muted">Create a note listing and attach a PDF. PDFs are limited to 10 MB.</p>
+          <span className="nv-eyebrow">CREATOR STUDIO</span>
+          <h1 className="nv-page-title">Upload & sell notes</h1>
+          <p className="seller-muted">Add your study notes and see the marketplace preview update as you type.</p>
         </div>
       </div>
 
       {error && <p className="seller-alert" role="alert">{error}</p>}
       {notice && <p className="seller-success" role="status">{notice}</p>}
 
-      <section className="seller-panel">
-        <h2>New note</h2>
-        <form ref={formElement} className="seller-form" onSubmit={handleSubmit}>
-          <label>
-            Title
-            <input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={120} required />
-          </label>
-          <label>
-            Subject
-            <input value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} maxLength={80} required />
-          </label>
-          <label>
-            Price (INR)
-            <input inputMode="decimal" placeholder="0.00" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required />
-          </label>
-          <label className="seller-form-wide">
-            Description
-            <textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={1000} rows={4} />
-          </label>
-          <label className="seller-form-wide">
-            PDF file
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              required
-            />
-          </label>
-          <div className="seller-form-wide seller-form-actions">
-            <button className="seller-button-primary" type="submit" disabled={loading}>
-              {loading ? 'Uploading…' : 'Publish note'}
-            </button>
-          </div>
-        </form>
-      </section>
+      <div className="nv-upload-grid">
+        <section className="nv-upload-form-panel" aria-labelledby="note-form-title">
+          <h2 className="nv-panel-title" id="note-form-title">Note details</h2>
+          <form onSubmit={handleSubmit} className="nv-form">
+            <div className="nv-form-group">
+              <label htmlFor="note-title">Note title</label>
+              <input
+                id="note-title"
+                type="text"
+                value={form.title}
+                maxLength={120}
+                placeholder="Enter the title"
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
+                required
+              />
+            </div>
 
-      <section className="seller-section">
-        <div className="seller-section-heading">
-          <h2>Your notes</h2>
-          <span>{notes.length} items</span>
+            <div className="nv-form-group">
+              <label htmlFor="note-subject">Subject or category</label>
+              <input
+                id="note-subject"
+                type="text"
+                value={form.subject}
+                maxLength={80}
+                placeholder="Enter a subject"
+                onChange={(event) => setForm({ ...form, subject: event.target.value })}
+                required
+              />
+            </div>
+
+            <div className="nv-form-group">
+              <label htmlFor="note-description">Description</label>
+              <textarea
+                id="note-description"
+                rows={5}
+                value={form.description}
+                maxLength={1000}
+                placeholder="Describe what these notes cover"
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+              />
+              <span className="nv-field-hint">{form.description.length}/1000</span>
+            </div>
+
+            <div className="nv-form-group">
+              <label htmlFor="note-price">Price (INR)</label>
+              <div className="nv-price-input-wrap">
+                <span className="nv-currency-symbol" aria-hidden="true">₹</span>
+                <input
+                  id="note-price"
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={form.price}
+                  placeholder="0.00"
+                  onChange={(event) => setForm({ ...form, price: event.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="nv-form-row">
+              <div className="nv-form-group">
+                <label htmlFor="note-promo-code">Promo code <span className="seller-muted">(optional)</span></label>
+                <input
+                  id="note-promo-code"
+                  type="text"
+                  value={form.promoCode}
+                  maxLength={32}
+                  autoCapitalize="characters"
+                  placeholder="e.g. STUDY10"
+                  onChange={(event) => setForm({ ...form, promoCode: event.target.value.toUpperCase() })}
+                />
+              </div>
+              <div className="nv-form-group">
+                <label htmlFor="note-discount">Discount %</label>
+                <input
+                  id="note-discount"
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={form.discountPercent}
+                  placeholder="1–100"
+                  onChange={(event) => setForm({ ...form, discountPercent: event.target.value })}
+                  disabled={!form.promoCode.trim()}
+                />
+              </div>
+            </div>
+            <span className="nv-field-hint">The discount is calculated and checked by the server at checkout.</span>
+
+            <div className="nv-form-group">
+              <label htmlFor="note-pdf">Attach PDF</label>
+              <input
+                ref={fileInputRef}
+                id="note-pdf"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(event) => handleFileSelect(event.target.files?.[0])}
+                required
+              />
+              <span className="nv-field-hint">
+                {file
+                  ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`
+                  : 'PDF only, up to 10 MB.'}
+              </span>
+            </div>
+
+            <button type="submit" className="nv-btn-primary nv-btn-large" disabled={loading}>
+              <span className={`material-symbols-outlined${loading ? ' nv-spin' : ''}`}>
+                {loading ? 'progress_activity' : 'publish'}
+              </span>
+              <span>{loading ? 'Publishing…' : 'Publish note'}</span>
+            </button>
+          </form>
+        </section>
+
+        <aside className="nv-preview-panel" aria-label="Marketplace preview">
+          <div className="nv-preview-header">
+            <span className="nv-preview-badge">
+              <span className="material-symbols-outlined" aria-hidden="true">visibility</span>
+              Preview
+            </span>
+            <span className="seller-muted">Marketplace listing</span>
+          </div>
+          <article className="nv-preview-card">
+            <div className="nv-card-top">
+              <span className="nv-badge-cat">{form.subject || 'Subject'}</span>
+              <span className="nv-badge-file">{file ? 'PDF attached' : 'PDF'}</span>
+            </div>
+            <h2 className="nv-preview-title">{form.title.trim() || 'Note title'}</h2>
+            <p className="nv-preview-description">
+              {form.description.trim() || 'Your description will appear here.'}
+            </p>
+            <div className="nv-preview-footer">
+              <div className="nv-preview-price-wrap">
+                {discountedPriceCents !== null ? (
+                  <>
+                    <span className="nv-preview-price-label">Promo price</span>
+                    <strong className="nv-preview-price">{money(discountedPriceCents)}</strong>
+                    {previewPriceCents !== null && (
+                      <small className="seller-muted">
+                        {money(previewPriceCents)} · {discountPercent}% off
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className="nv-preview-price-label">Price</span>
+                    <strong className="nv-preview-price">
+                      {previewPriceCents === null ? '—' : previewPriceCents === 0 ? 'Free' : money(previewPriceCents)}
+                    </strong>
+                  </>
+                )}
+              </div>
+              <span className="nv-btn-preview-buy" aria-hidden="true">Buy note</span>
+            </div>
+            {form.promoCode.trim() && (
+              <p className="nv-preview-promo">
+                Code <strong>{form.promoCode.toUpperCase()}</strong>
+              </p>
+            )}
+          </article>
+        </aside>
+      </div>
+
+      <section className="nv-panel nv-published-section">
+        <div className="nv-panel-header">
+          <div>
+            <h2 className="nv-panel-title">Your notes</h2>
+            <p className="nv-panel-subtitle">Published notes and drafts from your account.</p>
+          </div>
+          <span className="nv-counter-pill">
+            {notesLoading ? 'Loading…' : `${publishedNotes.length} published`}
+          </span>
         </div>
-        {notes.length === 0 ? (
-          <div className="seller-empty-state">You haven’t uploaded any notes yet.</div>
+
+        {notesLoading ? (
+          <div className="seller-empty-state nv-empty-box" role="status">Loading your notes…</div>
+        ) : notes.length === 0 ? (
+          <div className="seller-empty-state nv-empty-box">Your published notes will appear here.</div>
         ) : (
           <div className="seller-table-wrap">
-            <table className="seller-table">
-              <thead><tr><th>Note</th><th>Price</th><th>Status</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <table className="seller-table nv-table">
+              <thead>
+                <tr><th>Title</th><th>Price</th><th>Promo</th><th>Status</th><th>Published</th><th>Actions</th></tr>
+              </thead>
               <tbody>
                 {notes.map((note) => (
                   <tr key={note._id}>
-                    <td><strong>{note.title}</strong><small>{note.subject}</small></td>
-                    <td>{money(note.priceCents)}</td>
+                    <td className="nv-note-cell"><strong>{note.title}</strong><small className="seller-muted">{note.subject}</small></td>
+                    <td className="nv-price-cell">{money(note.priceCents)}</td>
+                    <td>{note.promoCode ? `${note.promoCode} · ${note.discountPercent}%` : '—'}</td>
                     <td><span className={`seller-status ${note.status}`}>{note.status}</span></td>
-                    <td>{new Date(note.createdAt).toLocaleDateString()}</td>
-                    <td className="seller-row-actions">
-                      {note.status === 'published' && (
-                        <a href={`/api/seller/notes/${encodeURIComponent(note._id)}/file`}>PDF</a>
-                      )}
-                      <button type="button" onClick={() => handleDelete(note._id)}>Delete</button>
+                    <td className="seller-muted">
+                      {note.status === 'published' && note.updatedAt
+                        ? new Date(note.updatedAt).toLocaleDateString()
+                        : '—'}
+                    </td>
+                    <td>
+                      <div className="nv-row-actions">
+                        {note.status === 'published' && (
+                          <a
+                            href={`/api/seller/notes/${encodeURIComponent(note._id)}/file`}
+                            className="nv-action-link"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >Preview PDF</a>
+                        )}
+                        <button type="button" className="nv-action-del" onClick={() => handleDelete(note._id)} aria-label={`Delete ${note.title}`}>
+                          <span className="material-symbols-outlined" aria-hidden="true">delete</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

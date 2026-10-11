@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 import { authUser, requireRole } from "../middleware/auth.middleware.js";
 import {
   createBuyerSupportTicket,
@@ -12,7 +12,7 @@ import {
 } from "../controllers/buyer.controller.js";
 
 const buyerRouter = Router();
-const supportLimiter = rateLimit({
+const supportLimiter = createApiRateLimit("buyer-support", {
   windowMs: 60 * 60 * 1000,
   limit: 5,
   standardHeaders: "draft-8",
@@ -20,7 +20,7 @@ const supportLimiter = rateLimit({
   handler: (_req, res) =>
     res.status(429).json({ success: false, message: "Too many support requests. Try again later." }),
 });
-const checkoutLimiter = rateLimit({
+const checkoutLimiter = createApiRateLimit("buyer-checkout", {
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: "draft-8",
@@ -28,7 +28,7 @@ const checkoutLimiter = rateLimit({
   handler: (_req, res) =>
     res.status(429).json({ success: false, message: "Too many checkout attempts. Try again later." }),
 });
-const verifyPaymentLimiter = rateLimit({
+const verifyPaymentLimiter = createApiRateLimit("buyer-payment-verify", {
   windowMs: 15 * 60 * 1000,
   limit: 20,
   standardHeaders: "draft-8",

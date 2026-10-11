@@ -8,44 +8,75 @@ const money = (cents = 0) => new Intl.NumberFormat(undefined, {
 
 export default function SellerPayments() {
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    getSellerPayments()
-      .then(setData)
-      .catch((requestError) => setError(requestError.message));
-  }, []);
+    let active = true;
+    setLoading(true);
+    setError('');
+    getSellerPayments(page)
+      .then((result) => { if (active) setData(result); })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page]);
 
   return (
     <div className="seller-page">
       <div className="seller-page-heading">
-        <div><p className="seller-eyebrow">Earnings</p><h1>Total payments</h1><p className="seller-muted">Payment totals and transaction history.</p></div>
+        <div><p className="nv-eyebrow">Earnings</p><h1 className="nv-page-title">Payments &amp; payouts</h1><p className="seller-muted">Captured and pending payment records for your orders.</p></div>
       </div>
       {error && <p className="seller-alert" role="alert">{error}</p>}
       <section className="seller-stat-grid">
-        <article className="seller-stat-card"><span>Completed payments</span><strong>{data ? money(data.summary.completedCents) : '—'}</strong></article>
-        <article className="seller-stat-card"><span>Pending payments</span><strong>{data ? money(data.summary.pendingCents) : '—'}</strong></article>
-        <article className="seller-stat-card"><span>Transactions</span><strong>{data?.summary.transactionCount ?? '—'}</strong></article>
+        <article className="seller-stat-card"><span>Captured payments</span><strong>{loading ? '—' : money(data?.summary?.completedCents || 0)}</strong></article>
+        <article className="seller-stat-card"><span>Pending payments</span><strong>{loading ? '—' : money(data?.summary?.pendingCents || 0)}</strong></article>
+        <article className="seller-stat-card"><span>Transactions</span><strong>{loading ? '—' : data?.summary?.transactionCount ?? 0}</strong></article>
       </section>
+      <p className="seller-payout-note">These totals reflect payment records in Notes Platform. Payout settlements are handled outside this dashboard and are not included here.</p>
       <section className="seller-section">
-        <div className="seller-section-heading"><h2>Recent payments</h2><span>{data?.payments.length ?? 0}</span></div>
-        {!data?.payments.length ? (
+        <div className="seller-section-heading"><h2>Payment history</h2><span>{loading ? '—' : data?.pagination?.totalCount ?? 0}</span></div>
+        {loading ? <div className="seller-empty-state">Loading payment records…</div> : !data?.payments?.length ? (
           <div className="seller-empty-state">Payment records will appear here when orders are processed.</div>
         ) : (
           <div className="seller-table-wrap">
             <table className="seller-table">
-              <thead><tr><th>Payment</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+              <thead><tr><th>Order &amp; note</th><th>Buyer</th><th>Amount</th><th>Method</th><th>Status</th><th>Date</th></tr></thead>
               <tbody>
-                {data.payments.map((payment) => (
-                  <tr key={payment._id}>
-                    <td>Order #{String(payment.orderId).slice(-8).toUpperCase()}</td>
-                    <td>{money(payment.amountCents)}</td>
-                    <td><span className={`seller-status ${payment.status}`}>{payment.status}</span></td>
-                    <td>{new Date(payment.createdAt).toLocaleDateString()}</td>
-                  </tr>
-                ))}
+                {data.payments.map((payment) => {
+                  const order = payment.orderId && typeof payment.orderId === 'object' ? payment.orderId : null;
+                  const buyer = payment.buyerId || order?.buyerId;
+                  return (
+                    <tr key={payment._id}>
+                      <td>
+                        <strong>#{String(order?._id || payment.orderId || payment._id).slice(-8).toUpperCase()}</strong>
+                        <small className="seller-muted">{order?.noteId?.title || 'Note unavailable'}</small>
+                      </td>
+                      <td>
+                        <strong>{buyer?.displayName || buyer?.username || 'Buyer account'}</strong>
+                        {buyer?.email && <small className="seller-muted">{buyer.email}</small>}
+                      </td>
+                      <td>{money(payment.amountCents)}</td>
+                      <td>{payment.paymentMethod || '—'}</td>
+                      <td><span className={`seller-status ${payment.status}`}>{payment.status}</span></td>
+                      <td>{new Date(payment.createdAt).toLocaleDateString()}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && data?.pagination?.totalPages > 1 && (
+          <div className="seller-pagination" aria-label="Payment history pages">
+            <button type="button" className="seller-secondary-link" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page <= 1}>
+              Previous
+            </button>
+            <span>Page {data.pagination.page} of {data.pagination.totalPages}</span>
+            <button type="button" className="seller-secondary-link" onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))} disabled={page >= data.pagination.totalPages}>
+              Next
+            </button>
           </div>
         )}
       </section>

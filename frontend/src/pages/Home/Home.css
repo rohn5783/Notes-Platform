@@ -9,6 +9,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
   padding: 0.85rem 1.5rem;
   background: #fff;
   border-bottom: 1px solid #e5e7eb;
@@ -27,6 +29,9 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .home-greeting {
@@ -74,7 +79,8 @@
 
 .home-main {
   max-width: 640px;
-  margin: 4rem auto;
+  width: 100%;
+  margin: clamp(2rem, 8vh, 4rem) auto;
   text-align: center;
   padding: 0 1rem;
 }
@@ -172,19 +178,35 @@
 
 @media (max-width: 560px) {
   .home-header {
-    align-items: flex-start;
+    align-items: center;
     gap: 1rem;
     padding: 0.85rem 1rem;
+    flex-wrap: wrap;
   }
 
   .home-user {
-    justify-content: flex-end;
-    flex-wrap: wrap;
+    width: 100%;
+    justify-content: space-between;
     gap: 0.5rem;
   }
 
   .home-greeting {
-    width: 100%;
-    text-align: right;
+    min-width: 0;
+    flex: 1 1 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .home-theme-toggle,
+  .home-logout {
+    min-height: 40px;
+  }
+
+  .home-main {
+    padding-inline: 1rem;
+  }
+
+  .dashboard-panel {
+    padding: 1rem;
   }
 }

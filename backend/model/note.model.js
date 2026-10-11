@@ -12,6 +12,8 @@ const noteSchema = new mongoose.Schema(
     subject: { type: String, required: true, trim: true, maxlength: 80 },
     description: { type: String, trim: true, maxlength: 1000, default: "" },
     priceCents: { type: Number, required: true, min: 0, max: 100000000 },
+    promoCode: { type: String, trim: true, uppercase: true, maxlength: 32, default: null },
+    discountPercent: { type: Number, min: 1, max: 100, default: null },
     cloudinaryPublicId: { type: String, default: null, select: false },
     cloudinaryAssetId: { type: String, default: null, select: false },
     fileSize: { type: Number, default: null },

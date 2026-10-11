@@ -26,7 +26,7 @@ export default function BuyerSupport() {
   return (
     <div className="seller-page">
       <div className="seller-page-heading">
-        <div><p className="seller-eyebrow">Help</p><h1>Customer support</h1><p className="seller-muted">Send a message to the support team.</p></div>
+        <div><p className="nv-eyebrow">Help</p><h1 className="nv-page-title">Customer support</h1><p className="seller-muted">Send a message to the support team.</p></div>
       </div>
       <section className="seller-panel seller-settings-panel">
         <div className="seller-section-heading"><h2>How can we help?</h2></div>

@@ -7,6 +7,7 @@ import Note from "../model/note.model.js";
 import Order from "../model/order.model.js";
 import Payment from "../model/payment.model.js";
 import SupportTicket from "../model/support-ticket.model.js";
+import { deleteCacheKey, PUBLISHED_CATALOG_CACHE_KEY } from "../config/redis.js";
 import { sendSupportMail } from "../config/mailer.js";
 
 const maxNoteSize = 10 * 1024 * 1024;
@@ -45,6 +46,12 @@ function validateNoteFields(body = {}) {
   const description =
     typeof body.description === "string" ? body.description.trim() : "";
   const priceCents = body.priceCents;
+  const promoCode = typeof body.promoCode === "string"
+    ? body.promoCode.trim().toUpperCase()
+    : "";
+  const discountPercent = body.discountPercent === "" || body.discountPercent == null
+    ? null
+    : Number(body.discountPercent);
 
   if (!title || title.length > 120) return { error: "Enter a title up to 120 characters." };
   if (!subject || subject.length > 80) return { error: "Enter a subject up to 80 characters." };
@@ -52,8 +59,26 @@ function validateNoteFields(body = {}) {
   if (!Number.isSafeInteger(priceCents) || priceCents < 0 || priceCents > 100000000) {
     return { error: "Enter a valid price." };
   }
+  if (promoCode && !/^[A-Z0-9_-]{3,32}$/.test(promoCode)) {
+    return { error: "Promo code must be 3-32 letters, numbers, hyphens, or underscores." };
+  }
+  if (promoCode && (!Number.isInteger(discountPercent) || discountPercent < 1 || discountPercent > 100)) {
+    return { error: "Enter a promo discount between 1% and 100%." };
+  }
+  if (!promoCode && discountPercent !== null) {
+    return { error: "Add a promo code or clear its discount percentage." };
+  }
 
-  return { value: { title, subject, description, priceCents } };
+  return {
+    value: {
+      title,
+      subject,
+      description,
+      priceCents,
+      promoCode: promoCode || null,
+      discountPercent,
+    },
+  };
 }
 
 export async function getSellerDashboard(req, res) {
@@ -100,7 +125,7 @@ export async function getSellerDashboard(req, res) {
 export async function listNotes(req, res) {
   try {
     const notes = await Note.find({ sellerId: req.userId })
-      .select("title subject description priceCents fileSize status createdAt updatedAt")
+      .select("title subject description priceCents promoCode discountPercent fileSize status createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -188,6 +213,7 @@ export async function uploadNoteFile(req, res) {
       }).catch(() => {});
       throw error;
     }
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
 
     if (oldPublicId) {
       await cloudinary.uploader.destroy(oldPublicId, {
@@ -249,6 +275,7 @@ export async function deleteNote(req, res) {
     }
 
     await Note.deleteOne({ _id: note._id, sellerId: req.userId });
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
     return res.json({ success: true, message: "Note deleted." });
   } catch (error) {
     console.error("Seller note deletion failed:", error.message);
@@ -305,7 +332,10 @@ export async function getOrders(req, res) {
 export async function getPayments(req, res) {
   try {
     const sellerId = new mongoose.Types.ObjectId(req.userId);
-    const [summary, payments] = await Promise.all([
+    const requestedPage = Number.parseInt(req.query.page, 10) || 1;
+    const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
+    const pageSize = 50;
+    const [summary, payments, totalCount] = await Promise.all([
       Payment.aggregate([
         { $match: { sellerId } },
         {
@@ -322,16 +352,33 @@ export async function getPayments(req, res) {
         },
       ]),
       Payment.find({ sellerId: req.userId })
-        .select("orderId amountCents status createdAt updatedAt")
+        .select("orderId buyerId amountCents paymentMethod status createdAt updatedAt")
         .sort({ createdAt: -1 })
-        .limit(100)
+        .limit(pageSize)
+        .skip((page - 1) * pageSize)
+        .populate("buyerId", "username displayName email")
+        .populate({
+          path: "orderId",
+          select: "buyerId noteId status",
+          populate: [
+            { path: "buyerId", select: "username displayName email" },
+            { path: "noteId", select: "title subject" },
+          ],
+        })
         .lean(),
+      Payment.countDocuments({ sellerId: req.userId }),
     ]);
 
     return res.json({
       success: true,
       summary: summary[0] ?? { completedCents: 0, pendingCents: 0, transactionCount: 0 },
       payments,
+      pagination: {
+        page,
+        pageSize,
+        totalCount,
+        totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+      },
     });
   } catch (error) {
     console.error("Seller payments request failed:", error.message);

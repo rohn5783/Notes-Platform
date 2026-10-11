@@ -5,6 +5,12 @@ import Order from "../model/order.model.js";
 import Payment from "../model/payment.model.js";
 import User from "../model/user.model.js";
 import SupportTicket from "../model/support-ticket.model.js";
+import {
+  getCachedJson,
+  PUBLISHED_CATALOG_CACHE_KEY,
+  PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
+  setCachedJson,
+} from "../config/redis.js";
 import { sendSupportMail } from "../config/mailer.js";
 import {
   getRazorpayClient,
@@ -35,6 +41,9 @@ function checkoutPayload(order, note) {
       razorpayOrderId: order.razorpayOrderId,
       keyId: razorpayKeyId(),
       amount: order.amountCents,
+      originalAmount: order.originalAmountCents ?? note.priceCents,
+      promoCode: order.promoCode || null,
+      discountPercent: order.promoCode ? note.discountPercent : null,
       currency: "INR",
       noteTitle: note.title,
     },
@@ -51,9 +60,26 @@ export async function createNoteCheckout(req, res) {
 
   try {
     const note = await Note.findOne({ _id: noteId, status: "published" })
-      .select("title priceCents sellerId +cloudinaryPublicId")
+      .select("title priceCents promoCode discountPercent sellerId +cloudinaryPublicId")
       .lean();
     if (!note?.cloudinaryPublicId) return fail(res, 404, "Published note not found.");
+
+    const submittedPromoCode = typeof req.body?.promoCode === "string"
+      ? req.body.promoCode.trim().toUpperCase()
+      : "";
+    if (submittedPromoCode && !/^[A-Z0-9_-]{3,32}$/.test(submittedPromoCode)) {
+      return fail(res, 400, "Enter a valid promo code.");
+    }
+    if (submittedPromoCode && submittedPromoCode !== note.promoCode) {
+      return fail(res, 400, "That promo code is not valid for this note.");
+    }
+    if (submittedPromoCode && !Number.isInteger(note.discountPercent)) {
+      return fail(res, 400, "This note does not have an active promo discount.");
+    }
+    const originalAmountCents = note.priceCents;
+    const amountCents = submittedPromoCode
+      ? Math.floor(originalAmountCents * (100 - note.discountPercent) / 100)
+      : originalAmountCents;
 
     const priorRequest = await Order.findOne({ buyerId: req.userId, idempotencyKey })
       .select("+razorpayOrderId +activeCheckoutKey +checkoutReady")
@@ -64,6 +90,12 @@ export async function createNoteCheckout(req, res) {
       }
       if (priorRequest.status === "completed") {
         return res.json({ success: true, purchased: true, orderId: priorRequest._id });
+      }
+      if (
+        priorRequest.amountCents !== amountCents ||
+        (priorRequest.promoCode || null) !== (submittedPromoCode || null)
+      ) {
+        return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
       }
       if (priorRequest.razorpayOrderId && priorRequest.checkoutReady) {
         return res.json(checkoutPayload(priorRequest, note));
@@ -88,13 +120,19 @@ export async function createNoteCheckout(req, res) {
       activeCheckoutKey,
     }).select("+razorpayOrderId +activeCheckoutKey +checkoutReady").lean();
     if (existingCheckout) {
+      if (
+        existingCheckout.amountCents !== amountCents ||
+        (existingCheckout.promoCode || null) !== (submittedPromoCode || null)
+      ) {
+        return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
+      }
       if (existingCheckout.razorpayOrderId && existingCheckout.checkoutReady) {
         return res.json(checkoutPayload(existingCheckout, note));
       }
       return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
     }
 
-    if (note.priceCents > 0 && !hasRazorpayConfig()) {
+    if (amountCents > 0 && !hasRazorpayConfig()) {
       return fail(res, 503, "Razorpay checkout is not configured on the server.");
     }
 
@@ -102,19 +140,21 @@ export async function createNoteCheckout(req, res) {
       buyerId: req.userId,
       sellerId: note.sellerId,
       noteId: note._id,
-      amountCents: note.priceCents,
-      status: note.priceCents === 0 ? "completed" : "pending",
+      amountCents,
+      originalAmountCents,
+      promoCode: submittedPromoCode || null,
+      status: amountCents === 0 ? "completed" : "pending",
       idempotencyKey,
-      ...(note.priceCents === 0 ? {} : { activeCheckoutKey }),
+      ...(amountCents === 0 ? {} : { activeCheckoutKey }),
     });
 
-    if (note.priceCents === 0) {
+    if (amountCents === 0) {
       return res.json({ success: true, purchased: true, orderId: order._id });
     }
 
     try {
       const razorpayOrder = await getRazorpayClient().orders.create({
-        amount: note.priceCents,
+        amount: amountCents,
         currency: "INR",
         receipt: order._id.toString(),
         notes: { orderId: order._id.toString(), noteId: note._id.toString() },
@@ -124,7 +164,8 @@ export async function createNoteCheckout(req, res) {
       await Payment.create({
         sellerId: note.sellerId,
         orderId: order._id,
-        amountCents: note.priceCents,
+        buyerId: req.userId,
+        amountCents,
         status: "pending",
         providerOrderId: razorpayOrder.id,
       });
@@ -264,8 +305,10 @@ async function recordCapturedPayment(providerPayment) {
       $set: {
         sellerId: order.sellerId,
         orderId: order._id,
+        buyerId: order.buyerId,
         amountCents: providerPayment.amount,
         status: "completed",
+        paymentMethod: providerPayment.method || null,
         providerOrderId: providerPayment.order_id,
         providerReference: providerPayment.id,
       },
@@ -294,8 +337,10 @@ async function recordFailedPayment(providerPayment) {
   const update = {
     sellerId: order.sellerId,
     orderId: order._id,
+    buyerId: order.buyerId,
     amountCents: order.amountCents,
     status: "failed",
+    paymentMethod: providerPayment.method || null,
     providerOrderId: providerPayment.order_id,
     providerReference: providerPayment.id,
   };
@@ -327,17 +372,26 @@ function publicProfile(user) {
 
 export async function getCatalog(_req, res) {
   try {
+    const cachedCatalog = await getCachedJson(PUBLISHED_CATALOG_CACHE_KEY);
+    if (cachedCatalog) return res.json(cachedCatalog);
+
     const notes = await Note.find({
       status: "published",
       cloudinaryPublicId: { $ne: null },
     })
-      .select("title subject description priceCents fileSize createdAt sellerId")
+      .select("title subject description priceCents discountPercent fileSize createdAt sellerId")
       .populate("sellerId", "username displayName")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
 
-    return res.json({ success: true, notes });
+    const catalog = { success: true, notes };
+    await setCachedJson(
+      PUBLISHED_CATALOG_CACHE_KEY,
+      catalog,
+      PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
+    );
+    return res.json(catalog);
   } catch (error) {
     console.error("Buyer catalog request failed:", error.message);
     return fail(res, 500, "Unable to load available notes.");
@@ -346,13 +400,45 @@ export async function getCatalog(_req, res) {
 
 export async function getBuyerOrders(req, res) {
   try {
-    const orders = await Order.find({ buyerId: req.userId })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .populate("noteId", "title subject")
-      .populate("sellerId", "username displayName")
-      .lean();
-    return res.json({ success: true, orders });
+    const requestedPage = Number.parseInt(req.query.page, 10) || 1;
+    const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
+    const pageSize = 100;
+    const [orders, summary, totalCount, completedNoteIds] = await Promise.all([
+      Order.find({ buyerId: req.userId })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * pageSize)
+        .limit(pageSize)
+        .populate("noteId", "title subject")
+        .populate("sellerId", "username displayName")
+        .lean(),
+      Order.aggregate([
+        { $match: { buyerId: new mongoose.Types.ObjectId(req.userId) } },
+        {
+          $group: {
+            _id: null,
+            completedCount: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+            totalPaidCents: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            },
+            orderCount: { $sum: 1 },
+          },
+        },
+      ]),
+      Order.countDocuments({ buyerId: req.userId }),
+      Order.distinct("noteId", { buyerId: req.userId, status: "completed" }),
+    ]);
+    return res.json({
+      success: true,
+      orders,
+      purchasedNoteIds: completedNoteIds.map((noteId) => noteId.toString()),
+      summary: summary[0] ?? { completedCount: 0, totalPaidCents: 0, orderCount: 0 },
+      pagination: {
+        page,
+        pageSize,
+        totalCount,
+        totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+      },
+    });
   } catch (error) {
     console.error("Buyer orders request failed:", error.message);
     return fail(res, 500, "Unable to load your purchases.");

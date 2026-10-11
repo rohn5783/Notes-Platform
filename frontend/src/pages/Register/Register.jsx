@@ -1,36 +1,36 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/useAuth';
-import ThemeToggle from '../../components/ThemeToggle';
-import GoogleSignInButton from '../../components/GoogleSignInButton';
-import useTheme from '../../hooks/useTheme';
-import './Register.css';
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/useAuth";
+import ThemeToggle from "../../components/ThemeToggle";
+import GoogleSignInButton from "../../components/GoogleSignInButton";
+import useTheme from "../../hooks/useTheme";
+import "./Register.css";
 
-export default function Register() {
+export default function Register({ googleClientId }) {
   const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [darkMode, toggleTheme] = useTheme();
 
   const [form, setForm] = useState({
-    username: '',
-    email: '',
-    password: '',
+    username: "",
+    email: "",
+    password: "",
   });
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   function handleChange(e) {
     setForm((current) => ({ ...current, [e.target.name]: e.target.value }));
-    if (error) setError('');
+    if (error) setError("");
   }
 
   async function handleGoogleCredential(credential) {
     setSubmitting(true);
-    setError('');
+    setError("");
     try {
       const data = await loginWithGoogle(credential);
-      navigate(data.user.role === 'seller' ? '/seller' : '/');
+      navigate(data.user.role === "seller" ? "/seller" : "/");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -41,10 +41,10 @@ export default function Register() {
   async function handleSubmit(e) {
     e.preventDefault();
     setSubmitting(true);
-    setError('');
+    setError("");
     try {
       await register(form);
-      navigate('/');
+      navigate("/");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -53,18 +53,27 @@ export default function Register() {
   }
 
   return (
-    <div className={`auth-page${darkMode ? ' dark-mode' : ''}`}>
+    <div className={`auth-page register-page${darkMode ? " dark-mode" : ""}`}>
       <ThemeToggle darkMode={darkMode} onToggle={toggleTheme} />
-      <div className="auth-card">
+      <div className="auth-card register-card">
         <div className="auth-header">
-          <div className="auth-logo">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <rect width="32" height="32" rx="8" fill="#4f46e5" />
-              <path d="M8 10h6v2H8zm0 5h10v2H8zm0 5h14v2H8z" fill="#fff" />
-            </svg>
+          <div className="auth-brand">
+            <span className="auth-brand-mark" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />
+              </svg>
+            </span>
+            <span>Notes Platform</span>
           </div>
-          <h1>Create account</h1>
-          <p className="auth-subtitle">Create your account to get started</p>
+          <h1>
+            Create Your Account <span aria-hidden="true">🚀</span>
+          </h1>
+          <p className="auth-subtitle">Start your study journey today</p>
         </div>
 
         {error && (
@@ -76,12 +85,6 @@ export default function Register() {
           </div>
         )}
 
-        <GoogleSignInButton
-          onCredential={handleGoogleCredential}
-          disabled={submitting}
-        />
-        <div className="auth-divider"><span>or sign up with email</span></div>
-
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="form-group">
             <label htmlFor="register-username">Username</label>
@@ -90,7 +93,7 @@ export default function Register() {
               name="username"
               type="text"
               autoComplete="username"
-              placeholder="e.g. john_doe"
+              placeholder="Choose a username"
               value={form.username}
               onChange={handleChange}
               required
@@ -104,7 +107,7 @@ export default function Register() {
               name="email"
               type="email"
               autoComplete="email"
-              placeholder="you@example.com"
+              placeholder="name@example.com"
               value={form.email}
               onChange={handleChange}
               required
@@ -117,7 +120,7 @@ export default function Register() {
               <input
                 id="register-password"
                 name="password"
-                type={showPassword ? 'text' : 'password'}
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 placeholder="Min. 8 characters"
                 value={form.password}
@@ -129,15 +132,29 @@ export default function Register() {
                 type="button"
                 className="toggle-password"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? "Hide password" : "Show password"}
               >
                 {showPassword ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
                     <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" />
                     <line x1="1" y1="1" x2="23" y2="23" />
                   </svg>
                 ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                     <circle cx="12" cy="12" r="3" />
                   </svg>
@@ -147,13 +164,20 @@ export default function Register() {
           </div>
 
           <button type="submit" className="auth-submit" disabled={submitting}>
-            {submitting ? (
-              <span className="spinner" />
-            ) : (
-              'Create account'
-            )}
+            {submitting ? <span className="spinner" /> : "Create account"}
           </button>
         </form>
+
+        <div className="auth-divider">
+          <span>OR</span>
+        </div>
+        <GoogleSignInButton
+          onCredential={handleGoogleCredential}
+          disabled={submitting}
+          darkMode={darkMode}
+          action="signup_with"
+          clientId={googleClientId}
+        />
 
         <p className="auth-footer">
           Already have an account? <Link to="/login">Sign in</Link>

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import express from "express";
-import { rateLimit } from "express-rate-limit";
+import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 import { authUser, requireRole } from "../middleware/auth.middleware.js";
 import {
   createNote,
@@ -16,7 +16,7 @@ import {
 } from "../controllers/seller.controller.js";
 
 const sellerRouter = Router();
-const uploadLimiter = rateLimit({
+const uploadLimiter = createApiRateLimit("seller-upload", {
   windowMs: 15 * 60 * 1000,
   limit: 5,
   standardHeaders: "draft-8",
@@ -24,7 +24,7 @@ const uploadLimiter = rateLimit({
   handler: (_req, res) =>
     res.status(429).json({ success: false, message: "Too many uploads. Try again later." }),
 });
-const supportLimiter = rateLimit({
+const supportLimiter = createApiRateLimit("seller-support", {
   windowMs: 60 * 60 * 1000,
   limit: 5,
   standardHeaders: "draft-8",

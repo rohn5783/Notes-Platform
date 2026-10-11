@@ -24,6 +24,8 @@ const orderSchema = new mongoose.Schema(
     razorpayPaymentId: { type: String, default: null, select: false },
     checkoutReady: { type: Boolean, default: false, select: false },
     amountCents: { type: Number, required: true, min: 0 },
+    originalAmountCents: { type: Number, min: 0, default: null },
+    promoCode: { type: String, trim: true, uppercase: true, maxlength: 32, default: null },
     status: {
       type: String,
       enum: ["pending", "completed", "cancelled"],

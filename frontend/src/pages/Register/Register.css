@@ -1,3 +1,93 @@
 /* Register page re-uses the shared auth styles from Login.css.
    Add any register-specific overrides here. */
 @import '../Login/Login.css';
+
+.register-page {
+   padding-block: 1rem;
+}
+
+.register-page .register-card {
+   max-width: 540px;
+   padding: 1.5rem 2.5rem;
+}
+
+.register-card .auth-brand {
+   gap: 0.55rem;
+   margin-bottom: 1rem;
+   font-size: 1.05rem;
+}
+
+.register-card .auth-brand-mark {
+   width: 34px;
+   height: 34px;
+}
+
+.register-card .auth-brand-mark svg {
+   width: 21px;
+   height: 21px;
+}
+
+.register-card .auth-header {
+   margin-bottom: 1.1rem;
+}
+
+.register-card .auth-header h1 {
+   font-size: 1.55rem;
+}
+
+.register-card .auth-subtitle {
+   font-size: 0.82rem;
+}
+
+.register-card .auth-form {
+   gap: 0.55rem;
+}
+
+.register-card .form-group {
+   gap: 0.2rem;
+}
+
+.register-card .form-group label {
+   font-size: 0.68rem;
+}
+
+.register-card .form-group input,
+.register-card .auth-submit,
+.register-card .google-signin,
+.register-card .google-signin-placeholder {
+   min-height: 44px;
+}
+
+.register-card .form-group input {
+   padding: 0.55rem 0.85rem;
+   font-size: 0.82rem;
+}
+
+.register-card .auth-submit {
+   padding: 0.5rem 0.85rem;
+   font-size: 0.82rem;
+}
+
+.register-card .auth-divider {
+   margin: 0.7rem 0;
+}
+
+.register-card .auth-footer {
+   margin-top: 0.9rem;
+   font-size: 0.78rem;
+}
+
+.register-card .google-signin-message {
+   margin-top: 0.35rem;
+   font-size: 0.68rem;
+}
+
+@media (max-width: 480px) {
+   .register-page {
+      padding: 3.8rem 0.75rem 0.75rem;
+   }
+
+   .register-page .register-card {
+      padding: 1.25rem 1rem;
+   }
+}

@@ -4,11 +4,11 @@ import useTheme from '../../hooks/useTheme';
 import './SellerDashboard.css';
 
 const navigation = [
-  { to: '/seller', label: 'Overview', end: true, icon: '▦' },
-  { to: '/seller/notes', label: 'Upload notes', icon: '↑' },
-  { to: '/seller/orders', label: 'Orders', icon: '▤' },
-  { to: '/seller/payments', label: 'Payments', icon: '₹' },
-  { to: '/seller/settings', label: 'Settings & support', icon: '⚙' },
+  { to: '/seller', label: 'Creator Dashboard', end: true, icon: 'analytics' },
+  { to: '/seller/notes', label: 'Upload & Sell Notes', icon: 'cloud_upload' },
+  { to: '/seller/orders', label: 'Sales & Orders', icon: 'shopping_cart' },
+  { to: '/seller/payments', label: 'Payments & Payouts', icon: 'payments' },
+  { to: '/seller/settings', label: 'Settings & Support', icon: 'settings' },
 ];
 
 export default function SellerLayout() {
@@ -25,52 +25,92 @@ export default function SellerLayout() {
     }
   }
 
-  return (
-    <div className={`seller-app${darkMode ? ' dark-mode' : ''}`}>
-      <aside className="seller-sidebar">
-        <NavLink to="/seller" className="seller-brand" aria-label="Notes Platform seller dashboard">
-          <span className="seller-brand-mark" aria-hidden="true">N</span>
-          <span>Notes Platform</span>
-        </NavLink>
+  const displayName = user?.displayName || user?.username || user?.email || 'Seller';
 
-        <p className="seller-nav-label">SELLER</p>
-        <nav className="seller-nav" aria-label="Seller dashboard">
-          {navigation.map(({ to, label, end, icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `seller-nav-link${isActive ? ' active' : ''}`}
-            >
-              <span className="seller-nav-icon" aria-hidden="true">{icon}</span>
-              {label}
+  return (
+    <div className={`seller-app${darkMode ? ' dark-mode' : ' light-mode'}`}>
+      <aside className="seller-sidebar">
+        <div className="seller-brand-wrap">
+          <NavLink to="/seller" className="seller-brand" aria-label="Notes Platform seller dashboard">
+            <span className="seller-brand-mark" aria-hidden="true">
+              <span className="material-symbols-outlined" style={{ fontSize: 20 }}>auto_stories</span>
+            </span>
+            <div className="seller-brand-text">
+              <span className="seller-brand-title">Notes Platform</span>
+              <span className="seller-brand-badge">SELLER STUDIO</span>
+            </div>
+          </NavLink>
+        </div>
+
+        <div className="seller-nav-section">
+          <p className="seller-nav-label">CREATOR STUDIO</p>
+          <nav className="seller-nav" aria-label="Seller navigation">
+            {navigation.map(({ to, label, end, icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) => `seller-nav-link${isActive ? ' active' : ''}`}
+              >
+                <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">{icon}</span>
+                <span className="seller-nav-text">{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+
+        <div className="seller-nav-section">
+          <p className="seller-nav-label">EXPLORE</p>
+          <nav className="seller-nav">
+            <NavLink to="/" className="seller-nav-link">
+              <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">explore</span>
+              <span className="seller-nav-text">Discover Library</span>
             </NavLink>
-          ))}
-        </nav>
+          </nav>
+        </div>
 
         <div className="seller-sidebar-footer">
-          <span className="seller-avatar" aria-hidden="true">
-            {(user?.displayName || user?.username || 'S').slice(0, 1).toUpperCase()}
-          </span>
-          <span className="seller-account-name">
-            <strong>{user?.displayName || user?.username}</strong>
-            <small>Seller account</small>
-          </span>
+          <div className="seller-avatar" aria-hidden="true">
+            {displayName.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="seller-account-name">
+            <strong>{displayName}</strong>
+            <small>{user?.email || 'Seller account'}</small>
+          </div>
         </div>
       </aside>
 
       <div className="seller-main-column">
         <header className="seller-topbar">
-          <p>Welcome, seller <strong>{user?.displayName || user?.username}</strong></p>
+          <div className="seller-topbar-context">
+            <span className="seller-topbar-greeting">Seller workspace</span>
+            <strong>{displayName}</strong>
+          </div>
+
           <div className="seller-topbar-actions">
-            <button type="button" className="seller-quiet-button" onClick={toggleTheme}>
-              {darkMode ? '☀ Light mode' : '☾ Dark mode'}
+            <button
+              type="button"
+              className="seller-quiet-button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}
+            >
+              <span className="material-symbols-outlined">
+                {darkMode ? 'light_mode' : 'dark_mode'}
+              </span>
+              <span>{darkMode ? 'Light' : 'Dark'}</span>
             </button>
-            <button type="button" className="seller-quiet-button" onClick={handleLogout}>
-              Sign out
+            <button
+              type="button"
+              className="seller-quiet-button seller-logout-btn"
+              onClick={handleLogout}
+              title="Sign out"
+            >
+              <span className="material-symbols-outlined">logout</span>
+              <span>Sign out</span>
             </button>
           </div>
         </header>
+
         <main className="seller-content">
           <Outlet />
         </main>

@@ -23,10 +23,14 @@ async function buyerRequest(endpoint, options = {}) {
 }
 
 export const getBuyerNotes = () => buyerRequest('/notes');
-export const getBuyerOrders = () => buyerRequest('/orders');
-export const createNoteCheckout = (noteId, idempotencyKey) => buyerRequest(
+export const getBuyerOrders = (page = 1) => buyerRequest(`/orders?page=${encodeURIComponent(page)}`);
+export const createNoteCheckout = (noteId, idempotencyKey, promoCode = '') => buyerRequest(
   `/notes/${encodeURIComponent(noteId)}/checkout`,
-  { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } },
+  {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify({ promoCode }),
+  },
 );
 export const verifyNoteCheckout = (payment) => buyerRequest('/checkout/verify', {
   method: 'POST',

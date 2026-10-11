@@ -32,7 +32,7 @@ export default function BuyerSettings() {
   return (
     <div className="seller-page">
       <div className="seller-page-heading">
-        <div><p className="seller-eyebrow">Account</p><h1>Settings</h1><p className="seller-muted">Update the profile details shown on your account.</p></div>
+        <div><p className="nv-eyebrow">Account</p><h1 className="nv-page-title">Profile settings</h1><p className="seller-muted">Update the profile details shown on your account.</p></div>
       </div>
       <section className="seller-panel seller-settings-panel">
         <div className="seller-section-heading"><h2>Buyer profile</h2></div>

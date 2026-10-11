@@ -7,15 +7,17 @@ import {
 } from '../../api/buyer';
 import { useAuth } from '../../context/useAuth';
 
-const formatPrice = (cents) => new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 2,
-}).format((cents || 0) / 100);
+const formatPrice = (cents) =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format((cents || 0) / 100);
 
-const formatSize = (bytes) => bytes >= 1024 * 1024
-  ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const formatSize = (bytes) =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`;
 
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve();
@@ -45,30 +47,46 @@ export default function BuyerNotes() {
   const [purchasedNoteIds, setPurchasedNoteIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [checkoutBusyNoteId, setCheckoutBusyNoteId] = useState('');
+  const [promoCodes, setPromoCodes] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All Categories');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const mountedRef = useRef(true);
+  const categories = [...new Set(notes.map((note) => note.subject).filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right));
 
   useEffect(() => {
     let active = true;
     Promise.all([getBuyerNotes(), getBuyerOrders()])
       .then(([catalog, purchases]) => {
         if (!active) return;
-        setNotes(catalog.notes);
-        setPurchasedNoteIds(new Set(
-          purchases.orders
-            .filter((order) => order.status === 'completed' && order.noteId?._id)
-            .map((order) => order.noteId._id),
-        ));
+        setNotes(catalog.notes || []);
+        setPurchasedNoteIds(
+          new Set(purchases.purchasedNoteIds ||
+            (purchases.orders || [])
+              .filter((order) => order.status === 'completed' && order.noteId?._id)
+              .map((order) => order.noteId._id),
+          ),
+        );
       })
-      .catch((requestError) => { if (active) setError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   async function waitForPurchase(noteId) {
@@ -77,21 +95,21 @@ export default function BuyerNotes() {
       if (!mountedRef.current) return;
       try {
         const data = await getBuyerOrders();
-        const completed = data.orders.some((order) =>
-          order.status === 'completed' && order.noteId?._id === noteId,
+        const completed = data.orders.some(
+          (order) => order.status === 'completed' && order.noteId?._id === noteId,
         );
         if (completed) {
           setPurchasedNoteIds((current) => new Set(current).add(noteId));
           setError('');
-          setNotice('Payment verified. Your PDF is ready to download.');
+          setNotice('Payment verified! Your PDF is unlocked and ready for download.');
           return;
         }
       } catch {
-        // The webhook may still complete the purchase; keep checking briefly.
+        // Keep checking briefly
       }
     }
     if (mountedRef.current) {
-      setNotice('Payment confirmation is taking longer than usual. Refresh this page to check your purchase.');
+      setNotice('Payment confirmation is processing. Refresh in a moment to download.');
     }
   }
 
@@ -101,10 +119,14 @@ export default function BuyerNotes() {
     setNotice('');
     try {
       const idempotencyKey = window.crypto.randomUUID();
-      const data = await createNoteCheckout(note._id, idempotencyKey);
+      const data = await createNoteCheckout(
+        note._id,
+        idempotencyKey,
+        promoCodes[note._id]?.trim() || '',
+      );
       if (data.purchased) {
         setPurchasedNoteIds((current) => new Set(current).add(note._id));
-        setNotice('Note purchased. Your PDF is ready to download.');
+        setNotice('Note unlocked! Your PDF is ready for immediate download.');
         return;
       }
 
@@ -113,14 +135,14 @@ export default function BuyerNotes() {
         key: data.checkout.keyId,
         amount: data.checkout.amount,
         currency: data.checkout.currency,
-        name: 'Notes Platform',
+      name: 'Notes Platform',
         description: data.checkout.noteTitle,
         order_id: data.checkout.razorpayOrderId,
         prefill: {
           name: user?.displayName || user?.username || '',
           email: user?.email || '',
         },
-        theme: { color: '#4f46e5' },
+        theme: { color: '#2563eb' },
         handler: async (paymentResponse) => {
           setCheckoutBusyNoteId(note._id);
           try {
@@ -131,16 +153,15 @@ export default function BuyerNotes() {
             });
             if (verification.status === 'completed') {
               setPurchasedNoteIds((current) => new Set(current).add(note._id));
-              setNotice('Payment verified. Your PDF is ready to download.');
+              setNotice('Payment verified! Your PDF is unlocked.');
             } else if (verification.status === 'failed') {
-              setError('Razorpay could not complete the payment. You can retry checkout.');
+              setError('Payment could not be completed. You may retry checkout.');
             } else {
-              setNotice('Payment received and is being confirmed. Your order will update shortly.');
+              setNotice('Payment received and is being confirmed.');
               await waitForPurchase(note._id);
             }
           } catch (verificationError) {
             setError(verificationError.message);
-            setNotice('If your payment completed, it will appear after Razorpay confirms it.');
             await waitForPurchase(note._id);
           } finally {
             setCheckoutBusyNoteId('');
@@ -148,6 +169,7 @@ export default function BuyerNotes() {
         },
         modal: { ondismiss: () => setCheckoutBusyNoteId('') },
       });
+
       checkout.on('payment.failed', () => {
         setCheckoutBusyNoteId('');
         setError('Payment did not complete. You can retry checkout.');
@@ -159,57 +181,227 @@ export default function BuyerNotes() {
     }
   }
 
+  // Filter and Sort
+  const filteredAndSortedNotes = notes
+    .filter((note) => {
+      const matchesCategory =
+        selectedCategory === 'All Categories' || note.subject === selectedCategory;
+      const matchesSearch =
+        !searchQuery ||
+        note.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        note.subject?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        note.description?.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesCategory && matchesSearch;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'price-low') return a.priceCents - b.priceCents;
+      if (sortBy === 'price-high') return b.priceCents - a.priceCents;
+      if (sortBy === 'title') return a.title.localeCompare(b.title);
+      return new Date(b.createdAt) - new Date(a.createdAt); // newest
+    });
+
   return (
-    <div className="seller-page">
-      <div className="seller-page-heading">
+    <div className="seller-page nv-browse-page">
+      {/* Header Banner */}
+      <div className="seller-page-heading nv-dash-header">
         <div>
-          <p className="seller-eyebrow">Marketplace</p>
-          <h1>Buy notes</h1>
-          <p className="seller-muted">Browse PDFs uploaded by the Notes Platform seller.</p>
+          <span className="nv-eyebrow">ACADEMIC REPOSITORY</span>
+          <h1 className="nv-page-title">Categories & Browse Library</h1>
+          <p className="seller-muted">
+            Browse study notes published by creators on Notes Platform.
+          </p>
         </div>
       </div>
 
-      <div className="buyer-checkout-notice" role="note">
-        <strong>Secure checkout with Razorpay</strong>
-        <span>Your payment is confirmed by the server before a PDF download is enabled.</span>
+      {/* Razorpay Trust Banner */}
+      <div className="nv-security-banner">
+        <div className="nv-security-icon">
+            <span className="material-symbols-outlined">lock</span>
+        </div>
+        <div className="nv-security-text">
+            <strong>Secure checkout</strong>
+          <span>
+            Completed purchases are linked to your account and available from your notes library.
+          </span>
+        </div>
+      </div>
+
+      {/* Category Pills Slider */}
+      <div className="nv-category-chips-bar">
+        {['All Categories', ...categories].map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className={`nv-chip ${selectedCategory === cat ? 'active' : ''}`}
+            onClick={() => setSelectedCategory(cat)}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Filter, Search & Sort Bar */}
+      <div className="nv-toolbar">
+        <div className="nv-toolbar-search">
+          <span className="material-symbols-outlined">search</span>
+          <input
+            type="text"
+            placeholder="Search by topic, university, keywords..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="nv-search-clear"
+              onClick={() => setSearchQuery('')}
+            >
+              <span className="material-symbols-outlined">close</span>
+            </button>
+          )}
+        </div>
+
+        <div className="nv-toolbar-actions">
+          <div className="nv-select-wrap">
+            <span className="material-symbols-outlined nv-select-icon">sort</span>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <option value="newest">Newest First</option>
+              <option value="price-low">Price: Low to High</option>
+              <option value="price-high">Price: High to Low</option>
+              <option value="title">Title: A to Z</option>
+            </select>
+          </div>
+
+          <div className="nv-count-badge">
+            <span>{filteredAndSortedNotes.length} Results</span>
+          </div>
+        </div>
       </div>
 
       {error && <p className="seller-alert" role="alert">{error}</p>}
       {notice && <p className="seller-success" role="status">{notice}</p>}
+
+      {/* Notes Grid */}
       {loading ? (
-        <div className="seller-empty-state" role="status">Loading notes…</div>
-      ) : notes.length === 0 ? (
-        <div className="seller-empty-state">No notes are published yet. Check back after the seller uploads a PDF.</div>
+        <div className="seller-empty-state nv-empty-box">
+          <span className="material-symbols-outlined nv-spin" style={{ fontSize: 36 }}>
+            progress_activity
+          </span>
+          <p>Loading course notes…</p>
+        </div>
+      ) : filteredAndSortedNotes.length === 0 ? (
+        <div className="seller-empty-state nv-empty-box">
+          <span className="material-symbols-outlined" style={{ fontSize: 44, opacity: 0.5 }}>
+            library_books
+          </span>
+          <p>
+            {notes.length === 0
+              ? 'No notes published in the library yet.'
+              : 'No notes match your category or search criteria.'}
+          </p>
+          {(selectedCategory !== 'All Categories' || searchQuery) && (
+            <button
+              type="button"
+              className="nv-btn-sm"
+              onClick={() => {
+                setSelectedCategory('All Categories');
+                setSearchQuery('');
+              }}
+            >
+              Clear All Filters
+            </button>
+          )}
+        </div>
       ) : (
-        <div className="buyer-note-grid">
-          {notes.map((note) => {
+        <div className="buyer-note-grid nv-cards-grid">
+          {filteredAndSortedNotes.map((note) => {
             const alreadyPurchased = purchasedNoteIds.has(note._id);
+            const isBusy = checkoutBusyNoteId === note._id;
+
             return (
-              <article className="buyer-note-card" key={note._id}>
-                <div className="buyer-note-card-top">
-                  <span className="buyer-note-file-icon" aria-hidden="true">PDF</span>
-                  <span className="buyer-note-subject">{note.subject}</span>
+              <article className="nv-note-card group" key={note._id}>
+                <div className="nv-note-card-header">
+                  <span className="nv-badge-cat">{note.subject}</span>
+                  <div className="nv-card-badges-right">
+                    {note.fileSize ? (
+                      <span className="nv-badge-filesize">{formatSize(note.fileSize)}</span>
+                    ) : null}
+                    <span className="nv-badge-file">PDF</span>
+                  </div>
                 </div>
-                <h2>{note.title}</h2>
-                <p className="buyer-note-description">{note.description || 'Study notes uploaded by the seller.'}</p>
-                <dl className="buyer-note-meta">
-                  <div><dt>Seller</dt><dd>{note.sellerId?.displayName || note.sellerId?.username || 'Notes Platform seller'}</dd></div>
-                  <div><dt>File</dt><dd>{formatSize(note.fileSize || 0)}</dd></div>
-                </dl>
-                <div className="buyer-note-card-footer">
-                  <strong>{formatPrice(note.priceCents)}</strong>
+
+                <h2 className="nv-note-card-title">{note.title}</h2>
+                <p className="nv-note-card-desc">
+                  {note.description || 'No description provided.'}
+                </p>
+
+                <div className="nv-note-card-meta">
+                  <div className="nv-meta-row">
+                    <span className="material-symbols-outlined">school</span>
+                    <span className="nv-meta-seller">
+                      {note.sellerId?.displayName ||
+                        note.sellerId?.username ||
+                        'Seller'}
+                    </span>
+                  </div>
+                </div>
+
+                {note.discountPercent ? (
+                  <div className="nv-promo-entry">
+                    <label htmlFor={`promo-${note._id}`}>Promo code · {note.discountPercent}% off</label>
+                    <input
+                      id={`promo-${note._id}`}
+                      value={promoCodes[note._id] || ''}
+                      maxLength={32}
+                      autoCapitalize="characters"
+                      placeholder="Enter code"
+                      onChange={(event) => setPromoCodes((current) => ({
+                        ...current,
+                        [note._id]: event.target.value.toUpperCase(),
+                      }))}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="nv-note-card-footer">
+                  <div className="nv-note-price-wrap">
+                    <span className="nv-note-price-label">Price</span>
+                    <strong className="nv-note-price-val">
+                      {note.priceCents === 0 ? 'Free' : formatPrice(note.priceCents)}
+                    </strong>
+                  </div>
+
                   {alreadyPurchased ? (
-                    <a className="seller-button-primary" href={`/api/buyer/notes/${encodeURIComponent(note._id)}/file`}>
+                    <a
+                      className="nv-btn-download"
+                      href={`/api/buyer/notes/${encodeURIComponent(note._id)}/file`}
+                      title="Download PDF"
+                    >
+                      <span className="material-symbols-outlined">download</span>
                       Download PDF
                     </a>
                   ) : (
                     <button
-                      className="seller-button-primary"
+                      className="nv-btn-buy"
                       type="button"
                       onClick={() => buyNote(note)}
                       disabled={Boolean(checkoutBusyNoteId)}
                     >
-                      {checkoutBusyNoteId === note._id ? 'Opening checkout…' : note.priceCents === 0 ? 'Get note' : 'Buy note'}
+                      {isBusy ? (
+                        <>
+                          <span className="material-symbols-outlined nv-spin">
+                            progress_activity
+                          </span>
+                          Opening…
+                        </>
+                      ) : (
+                        <>
+                          <span className="material-symbols-outlined">
+                            shopping_cart
+                          </span>
+                          {note.priceCents === 0 ? 'Get Note' : 'Buy Note'}
+                        </>
+                      )}
                     </button>
                   )}
                 </div>

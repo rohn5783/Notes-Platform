@@ -1,8 +1,8 @@
 import express from "express";
-import { rateLimit } from "express-rate-limit";
+import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 const app = express();
 
-const limiter = rateLimit({
+const limiter = createApiRateLimit("global-api", {
   windowMs: 15 * 60 * 1000,
   limit: 100,
   standardHeaders: "draft-8",
@@ -18,7 +18,6 @@ import authRouter from "../routes/auth.routes.js";
 import sellerRouter from "../routes/seller.routes.js";
 import buyerRouter from "../routes/buyer.routes.js";
 import { razorpayWebhook } from "../controllers/buyer.controller.js";
-
 
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
 
@@ -57,12 +56,19 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+app.get("/api/ping", (_req, res) => {
+  return res.status(200).json({ status: "Server is awake!" });
+});
+
 app.get("/api/config/public", (_req, res) => {
   const configuredPhone = process.env.WHATSAPP_SUPPORT_PHONE ?? "";
   const phoneNumber = configuredPhone.replace(/\D/g, "");
   const validPhoneNumber = /^\d{7,15}$/.test(phoneNumber) ? phoneNumber : "";
 
-  return res.json({ whatsappSupportPhone: validPhoneNumber });
+  return res.json({
+    whatsappSupportPhone: validPhoneNumber,
+    googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  });
 });
 
 app.use("/api/auth", authRouter);

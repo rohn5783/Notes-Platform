@@ -13,7 +13,14 @@ const paymentSchema = new mongoose.Schema(
       ref: "Order",
       required: true,
     },
+    buyerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      index: true,
+      default: null,
+    },
     amountCents: { type: Number, required: true, min: 0 },
+    paymentMethod: { type: String, trim: true, maxlength: 40, default: null },
     status: {
       type: String,
       enum: ["pending", "completed", "failed", "refunded"],

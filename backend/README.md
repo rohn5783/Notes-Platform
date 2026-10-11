@@ -11,6 +11,16 @@ Google sign-in when Google's verified email matches the server-side
 collection has a database-level partial unique index that permits at most one
 seller account, including during concurrent signups.
 
+## Redis caching and rate limiting
+
+Set `REDIS_URL` in the backend environment (for example,
+`redis://127.0.0.1:6379`, or a managed Redis connection URL in production).
+The buyer notes catalog is cached in Redis for two minutes and invalidated when
+a seller publishes or deletes a note. API and sensitive action rate limits use
+shared Redis counters across server instances. If Redis is unavailable or
+`REDIS_URL` is unset, catalog requests read from MongoDB and rate limits fall
+back to per-process memory until Redis reconnects.
+
 ## Provision the seller account
 
 Set `SELLER_EMAIL` to the authorized seller's email address in the backend
@@ -37,6 +47,7 @@ Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
 `APP_URL`, `GOOGLE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
 `WHATSAPP_SUPPORT_PHONE` (when the floating WhatsApp widget is enabled),
+`REDIS_URL` (for shared API rate limits and catalog caching),
 the Cloudinary cloud name/API key/API secret, the three
 Razorpay credentials, and the appropriate `TRUST_PROXY_HOPS` value for the proxy
 setup. Keep Cloudinary and Razorpay secrets only in the backend secret store. PDFs are uploaded as authenticated raw
