@@ -62,6 +62,21 @@ export async function sendMail({ to, username, resetUrl }) {
   });
 }
 
+export async function sendVerificationMail({ to, username, verificationUrl }) {
+  const fromAddress = process.env.MAIL_FROM_EMAIL || process.env.SMTP_USER;
+  const fromName = process.env.MAIL_FROM_NAME || "Notes Platform";
+  const safeUsername = escapeHtml(username);
+  const safeVerificationUrl = escapeHtml(verificationUrl);
+
+  await getTransporter().sendMail({
+    from: { name: fromName, address: fromAddress },
+    to,
+    subject: "Verify your Notes Platform email",
+    text: `Hi ${username},\n\nVerify your email address using this link. It expires in 30 minutes:\n${verificationUrl}\n\nIf you did not create this account, you can ignore this email.`,
+    html: `<p>Hi ${safeUsername},</p><p>Verify your email address using the link below. It expires in 30 minutes.</p><p><a href="${safeVerificationUrl}">Verify email address</a></p><p>If you did not create this account, you can ignore this email.</p>`,
+  });
+}
+
 export async function sendSupportMail({ ticketId, username, email, subject, message }) {
   const to = process.env.SUPPORT_EMAIL;
   if (!to) throw new Error("SUPPORT_EMAIL is not configured.");

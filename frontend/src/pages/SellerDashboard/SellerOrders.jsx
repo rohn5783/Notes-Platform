@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getSellerOrders } from '../../api/seller';
 
-const money = (cents) => new Intl.NumberFormat(undefined, {
+const money = (paise) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
-}).format(cents / 100);
+}).format(paise / 100);
 
 function OrderSection({ title, orders }) {
   return (
@@ -25,7 +25,7 @@ function OrderSection({ title, orders }) {
                   <td>#{String(order._id).slice(-8).toUpperCase()}</td>
                   <td>{order.buyerId?.displayName || order.buyerId?.username || 'Buyer'}</td>
                   <td>{order.noteId?.title || 'Note unavailable'}</td>
-                  <td>{money(order.amountCents)}</td>
+                  <td>{money(order.amountPaise)}</td>
                   <td>{new Date(order.createdAt).toLocaleDateString()}</td>
                 </tr>
               ))}

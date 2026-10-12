@@ -19,6 +19,8 @@
   --seller-accent-light: #8ab4f8;
   --seller-accent-gradient: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   --seller-card-glow: 0 10px 30px -10px rgba(37, 99, 235, 0.15);
+  --seller-button-shadow: 0 4px 18px rgba(37, 99, 235, 0.35);
+  --seller-button-shadow-compact: 0 4px 16px rgba(37, 99, 235, 0.35);
 
   min-height: 100vh;
   display: flex;
@@ -82,7 +84,7 @@
   border-radius: 12px;
   background: var(--seller-accent-gradient);
   color: #ffffff;
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow-compact);
   transition: transform 0.2s ease;
 }
 
@@ -162,7 +164,7 @@
   background: var(--seller-accent);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow);
 }
 
 .seller-nav-link.active .seller-nav-icon {
@@ -393,7 +395,7 @@
   border: none;
   cursor: pointer;
   text-decoration: none;
-  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow);
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -1396,7 +1398,7 @@
   border: none;
   cursor: pointer;
   text-decoration: none;
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow-compact);
   transition: all 0.2s;
 }
 

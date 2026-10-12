@@ -1,18 +1,31 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { createServer } from "node:http";
+import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import jwt from "jsonwebtoken";
+import { createVerificationToken } from "../controllers/auth.controller.js";
+import { verifyRazorpayCheckoutSignature, verifyRazorpayWebhookSignature } from "../config/razorpay.js";
 
 process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-for-hmac";
 process.env.NODE_ENV = "test";
 process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.TRUST_PROXY_HOPS = "0";
 process.env.RAZORPAY_WEBHOOK_SECRET = "test-webhook-secret";
+process.env.RAZORPAY_KEY_ID = "rzp_test_example";
+process.env.RAZORPAY_KEY_SECRET = "test-payment-secret";
 process.env.GOOGLE_CLIENT_ID = "test-google-client-id";
+process.env.CLOUDINARY_CLOUD_NAME = "test-cloud";
+process.env.CLOUDINARY_API_KEY = "test-key";
+process.env.CLOUDINARY_API_SECRET = "test-secret";
 
+const { recordCapturedPayment, recordFailedPayment } = await import("../controllers/buyer.controller.js");
 const { default: app } = await import("../src/app.js");
 const { default: User } = await import("../model/user.model.js");
+const { default: Note } = await import("../model/note.model.js");
+const { default: Order } = await import("../model/order.model.js");
+const { default: Payment } = await import("../model/payment.model.js");
+const { v2: cloudinary } = await import("cloudinary");
 
 const users = new Map([
   [
@@ -23,6 +36,7 @@ const users = new Map([
       displayName: "Test Buyer",
       email: "buyer@example.com",
       role: "buyer",
+      emailVerified: true,
       tokenVersion: 0,
     },
   ],
@@ -34,6 +48,7 @@ const users = new Map([
       displayName: "Test Seller",
       email: "seller@example.com",
       role: "seller",
+      emailVerified: true,
       tokenVersion: 0,
     },
   ],
@@ -100,6 +115,15 @@ test("ping endpoint reports that the server is awake", async () => {
   assert.deepEqual(await response.json(), { status: "Server is awake!" });
 });
 
+test("health endpoints separate liveness from database readiness", async () => {
+  const live = await request("/health/live");
+  const ready = await request("/health/ready");
+  assert.equal(live.status, 200);
+  assert.equal(ready.status, 503);
+  assert.deepEqual((await ready.json()).dependencies, { mongodb: "down" });
+  assert.ok(live.headers.get("x-request-id"));
+});
+
 test("public config exposes the Google client ID without a client secret", async () => {
   const response = await request("/api/config/public");
   const config = await response.json();
@@ -124,6 +148,18 @@ test("revoked sessions are rejected using the user's current token version", asy
   });
 
   assert.equal(response.status, 401);
+});
+
+test("unverified users cannot access buyer APIs", async () => {
+  const user = users.get("64c000000000000000000001");
+  user.emailVerified = false;
+  try {
+    const response = await request("/api/buyer/notes", { userId: user._id });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "EMAIL_VERIFICATION_REQUIRED");
+  } finally {
+    user.emailVerified = true;
+  }
 });
 
 test("buyer and seller roles cannot access each other's routes", async () => {
@@ -163,16 +199,17 @@ test("password registration cannot create a seller account", async () => {
   assert.equal(response.status, 403);
 });
 
-test("registration normalizes the email and returns a session cookie", async () => {
+test("registration stores a hashed verification token and does not start a session", async () => {
   const savedFindOne = User.findOne;
   const savedCreate = User.create;
+  const savedUpdateOne = User.updateOne;
+  let createdUser;
   User.findOne = async () => null;
-  User.create = async (input) => ({
-    ...input,
-    _id: "64c000000000000000000004",
-    displayName: "",
-    tokenVersion: 0,
+  User.create = async (input) => (createdUser = {
+    ...input, _id: "64c000000000000000000004", displayName: "", tokenVersion: 0,
+    save: async () => {},
   });
+  User.updateOne = async () => ({ modifiedCount: 1 });
 
   try {
     const response = await request("/api/auth/register", {
@@ -187,16 +224,105 @@ test("registration normalizes the email and returns a session cookie", async () 
 
     assert.equal(response.status, 201);
     assert.equal(payload.user.email, "new@example.com");
-    assert.match(response.headers.get("set-cookie") ?? "", /HttpOnly/i);
+    assert.equal(payload.user.emailVerified, false);
+    assert.equal(payload.verificationEmailSent, false);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.match(createdUser.emailVerificationToken, /^[a-f0-9]{64}$/);
+    assert.equal("emailVerificationToken" in payload.user, false);
   } finally {
     User.findOne = savedFindOne;
     User.create = savedCreate;
+    User.updateOne = savedUpdateOne;
+  }
+});
+
+test("verification tokens are unpredictable and stored as SHA-256 hashes", () => {
+  const first = createVerificationToken();
+  const second = createVerificationToken();
+  assert.match(first.token, /^[a-f0-9]{64}$/);
+  assert.match(first.tokenHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(first.token, first.tokenHash);
+  assert.notEqual(first.token, second.token);
+});
+
+test("email verification consumes an unexpired token once", async () => {
+  const savedFindOneAndUpdate = User.findOneAndUpdate;
+  const rawToken = "a".repeat(64);
+  let consumed = false;
+  User.findOneAndUpdate = async (filter, update) => {
+    assert.equal(filter.emailVerificationToken, createHash("sha256").update(rawToken).digest("hex"));
+    assert.ok(filter.emailVerificationExpires.$gt instanceof Date);
+    assert.equal(update.$set.emailVerified, true);
+    assert.ok(update.$unset.emailVerificationToken);
+    if (consumed) return null;
+    consumed = true;
+    return { _id: "user-id" };
+  };
+  try {
+    const success = await request("/api/auth/verify-email", {
+      method: "POST", body: JSON.stringify({ token: rawToken }),
+    });
+    assert.equal(success.status, 200);
+    const repeated = await request("/api/auth/verify-email", {
+      method: "POST", body: JSON.stringify({ token: rawToken }),
+    });
+    assert.equal(repeated.status, 400);
+  } finally {
+    User.findOneAndUpdate = savedFindOneAndUpdate;
+  }
+});
+
+test("expired verification tokens are rejected by the database expiry predicate", async () => {
+  const savedFindOneAndUpdate = User.findOneAndUpdate;
+  User.findOneAndUpdate = async (filter) => {
+    assert.ok(filter.emailVerificationExpires.$gt instanceof Date);
+    return null;
+  };
+  try {
+    const response = await request("/api/auth/verify-email", {
+      method: "POST", body: JSON.stringify({ token: "b".repeat(64) }),
+    });
+    assert.equal(response.status, 400);
+  } finally {
+    User.findOneAndUpdate = savedFindOneAndUpdate;
+  }
+});
+
+test("verification resend does not reveal whether an email is registered", async () => {
+  const savedFindOne = User.findOne;
+  User.findOne = () => ({ select: async () => null });
+  try {
+    const response = await request("/api/auth/resend-verification", {
+      method: "POST", body: JSON.stringify({ email: "unknown@example.com" }),
+    });
+    assert.equal(response.status, 202);
+    assert.match((await response.json()).message, /if an unverified account exists/i);
+  } finally {
+    User.findOne = savedFindOne;
+  }
+});
+
+test("verification resend observes the one-minute cooldown", async () => {
+  const savedFindOne = User.findOne;
+  User.findOne = () => ({ select: async () => ({
+    emailVerified: false,
+    emailVerificationSentAt: new Date(),
+  }) });
+  try {
+    const response = await request("/api/auth/resend-verification", {
+      method: "POST", body: JSON.stringify({ email: "buyer@example.com" }),
+    });
+    assert.equal(response.status, 202);
+    assert.match((await response.json()).message, /if an unverified account exists/i);
+  } finally {
+    User.findOne = savedFindOne;
   }
 });
 
 test("login sets an httpOnly session cookie without returning the token", async () => {
   const user = {
     ...users.get("64c000000000000000000001"),
+    emailVerified: true,
     comparePassword: async (password) => password === "correct-password",
   };
   User.findOne = () => ({ select: async () => user });
@@ -236,12 +362,33 @@ test("seller note creation validates fields before writing", async () => {
     body: JSON.stringify({
       title: "Exam notes",
       subject: "Math",
-      priceCents: -1,
+      pricePaise: -1,
     }),
   });
 
   assert.equal(response.status, 400);
   assert.match((await response.json()).message, /price/i);
+});
+
+test("note prices remain exact integer INR paise for whole and fractional rupees", async () => {
+  const savedCreate = Note.create;
+  const createdPrices = [];
+  Note.create = async (input) => {
+    createdPrices.push(input.pricePaise);
+    return { ...input, _id: `note-${createdPrices.length}` };
+  };
+  try {
+    for (const pricePaise of [10000, 9950]) {
+      const response = await request("/api/seller/notes", {
+        method: "POST", userId: "64c000000000000000000002",
+        body: JSON.stringify({ title: "Exam notes", subject: "Math", pricePaise }),
+      });
+      assert.equal(response.status, 201);
+    }
+    assert.deepEqual(createdPrices, [10000, 9950]);
+  } finally {
+    Note.create = savedCreate;
+  }
 });
 
 test("seller upload rejects non-PDF content", async () => {
@@ -258,6 +405,83 @@ test("seller upload rejects non-PDF content", async () => {
   assert.equal(response.status, 415);
 });
 
+test("buyers cannot upload seller PDFs", async () => {
+  const response = await request(
+    "/api/seller/notes/64c000000000000000000003/file",
+    {
+      method: "PUT", userId: "64c000000000000000000001",
+      headers: { "Content-Type": "application/pdf" }, body: Buffer.from("%PDF-1.7"),
+    },
+  );
+  assert.equal(response.status, 403);
+});
+
+test("buyers without a completed purchase cannot download protected notes", async () => {
+  const savedExists = Order.exists;
+  Order.exists = async () => false;
+  try {
+    const response = await request("/api/buyer/notes/64c000000000000000000003/file", {
+      userId: "64c000000000000000000001",
+    });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).message, /completed purchase/i);
+  } finally {
+    Order.exists = savedExists;
+  }
+});
+
+test("failed and repeated PDF uploads retry the same seller draft", async () => {
+  const savedFindOne = Note.findOne;
+  const savedExists = Order.exists;
+  const savedUploadStream = cloudinary.uploader.upload_stream;
+  const savedDestroy = cloudinary.uploader.destroy;
+  const note = {
+    _id: "64c000000000000000000003",
+    title: "Exam notes",
+    status: "draft",
+    cloudinaryPublicId: null,
+    save: async () => {},
+  };
+  const queriedIds = [];
+  let uploadAttempts = 0;
+  Note.findOne = (query) => {
+    queriedIds.push(String(query._id));
+    return { select: async () => note };
+  };
+  Order.exists = async () => false;
+  cloudinary.uploader.destroy = async () => ({ result: "ok" });
+  cloudinary.uploader.upload_stream = (_options, callback) => {
+    const stream = new PassThrough();
+    const attempt = ++uploadAttempts;
+    stream.on("finish", () => {
+      if (attempt === 1) callback(new Error("mock storage outage"));
+      else callback(null, { public_id: `mock-note-${attempt}`, asset_id: `mock-asset-${attempt}` });
+    });
+    return stream;
+  };
+  try {
+    const sendUpload = () => request(`/api/seller/notes/${note._id}/file`, {
+      method: "PUT", userId: "64c000000000000000000002",
+      headers: { "Content-Type": "application/pdf" }, body: Buffer.from("%PDF-1.7\nmock file"),
+    });
+    const failed = await sendUpload();
+    assert.equal(failed.status, 500);
+    assert.equal(note.status, "draft");
+    const retried = await sendUpload();
+    const repeated = await sendUpload();
+    assert.equal(retried.status, 200);
+    assert.equal(repeated.status, 200);
+    assert.equal(note.status, "published");
+    assert.equal(uploadAttempts, 3);
+    assert.deepEqual(queriedIds, [note._id, note._id, note._id]);
+  } finally {
+    Note.findOne = savedFindOne;
+    Order.exists = savedExists;
+    cloudinary.uploader.upload_stream = savedUploadStream;
+    cloudinary.uploader.destroy = savedDestroy;
+  }
+});
+
 test("checkout rejects an invalid note id before contacting payment services", async () => {
   const response = await request("/api/buyer/notes/not-an-id/checkout", {
     method: "POST",
@@ -267,6 +491,25 @@ test("checkout rejects an invalid note id before contacting payment services", a
   });
 
   assert.equal(response.status, 404);
+});
+
+test("buyers cannot purchase their own notes", async () => {
+  const savedFindOne = Note.findOne;
+  Note.findOne = () => ({
+    select: () => ({ lean: async () => ({
+      _id: "64c000000000000000000003", sellerId: "64c000000000000000000001",
+      title: "My notes", pricePaise: 10000, cloudinaryPublicId: "private-pdf",
+    }) }),
+  });
+  try {
+    const response = await request("/api/buyer/notes/64c000000000000000000003/checkout", {
+      method: "POST", userId: "64c000000000000000000001",
+      headers: { "Idempotency-Key": "b06f3e3a-2352-44aa-8d45-80b4b63f57f8" }, body: "{}",
+    });
+    assert.equal(response.status, 403);
+  } finally {
+    Note.findOne = savedFindOne;
+  }
 });
 
 test("payment verification rejects malformed provider identifiers", async () => {
@@ -308,4 +551,132 @@ test("Razorpay webhook validates the exact raw body signature", async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { success: true });
+});
+
+test("payment and webhook signatures accept matching secrets and reject altered payloads", () => {
+  const orderId = "order_test123";
+  const paymentId = "pay_test123";
+  const checkoutSignature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+    .update(`${orderId}|${paymentId}`).digest("hex");
+  assert.equal(verifyRazorpayCheckoutSignature(orderId, paymentId, checkoutSignature), true);
+  assert.equal(verifyRazorpayCheckoutSignature(orderId, paymentId, "0".repeat(64)), false);
+  const body = Buffer.from('{"event":"payment.captured"}');
+  const webhookSignature = createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest("hex");
+  assert.equal(verifyRazorpayWebhookSignature(body, webhookSignature), true);
+  assert.equal(verifyRazorpayWebhookSignature(Buffer.from(`${body.toString()} `), webhookSignature), false);
+});
+
+test("concurrent duplicate captured webhooks produce one completed payment", async () => {
+  const originalOrderFindOne = Order.findOne;
+  const originalOrderUpdateOne = Order.updateOne;
+  const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentUpdateOne = Payment.updateOne;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const order = {
+    _id: "order-record-1", sellerId: "seller-1", buyerId: "buyer-1",
+    amountPaise: 9950, status: "pending",
+  };
+  let paymentRecord = null;
+  let completedTransitions = 0;
+  let upsertAttempts = 0;
+  Order.findOne = () => ({ select: async () => order });
+  Order.updateOne = async (_filter, update) => {
+    if (order.status !== "completed") {
+      order.status = update.$set.status;
+      completedTransitions += 1;
+      return { modifiedCount: 1 };
+    }
+    return { modifiedCount: 0 };
+  };
+  Payment.findOne = () => ({ select: async () => paymentRecord });
+  Payment.updateOne = async (_filter, update) => {
+    if (paymentRecord.status !== "completed") paymentRecord = { ...paymentRecord, ...update.$set };
+    return { modifiedCount: 1 };
+  };
+  Payment.findOneAndUpdate = async (_filter, update) => {
+    upsertAttempts += 1;
+    if (upsertAttempts === 2) throw Object.assign(new Error("unique key race"), { code: 11000 });
+    paymentRecord = { ...(paymentRecord || {}), ...update.$set };
+    return paymentRecord;
+  };
+  try {
+    const captured = {
+      id: "pay_capture_1", order_id: "order_provider_1", amount: 9950,
+      currency: "INR", status: "captured", method: "card",
+    };
+    await Promise.all([recordCapturedPayment(captured), recordCapturedPayment(captured)]);
+    assert.equal(order.status, "completed");
+    assert.equal(paymentRecord.status, "completed");
+    assert.equal(paymentRecord.providerReference, captured.id);
+    assert.equal(completedTransitions, 1);
+    assert.equal(upsertAttempts, 2);
+  } finally {
+    Order.findOne = originalOrderFindOne;
+    Order.updateOne = originalOrderUpdateOne;
+    Payment.findOne = originalPaymentFindOne;
+    Payment.updateOne = originalPaymentUpdateOne;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
+  }
+});
+
+test("payment persistence failure cannot complete an order, and failed attempts can retry", async () => {
+  const originalOrderFindOne = Order.findOne;
+  const originalOrderUpdateOne = Order.updateOne;
+  const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentCreate = Payment.create;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const originalPaymentUpdateOne = Payment.updateOne;
+  const order = {
+    _id: "order-record-2", sellerId: "seller-1", buyerId: "buyer-1",
+    amountPaise: 5000, status: "pending",
+  };
+  let paymentRecord = null;
+  let orderUpdateCount = 0;
+  Order.findOne = () => ({ select: async () => order });
+  Order.updateOne = async (_filter, update) => {
+    orderUpdateCount += 1;
+    order.status = update.$set.status;
+    return { modifiedCount: 1 };
+  };
+  Payment.findOneAndUpdate = async (_filter, update) => {
+    paymentRecord = { ...(paymentRecord || {}), ...update.$set };
+    return paymentRecord;
+  };
+  Payment.findOne = () => ({ select: async () => paymentRecord });
+  Payment.create = async (update) => (paymentRecord = { ...update });
+  Payment.updateOne = async (_filter, update) => {
+    if (paymentRecord?.status !== "completed") paymentRecord = { ...paymentRecord, ...update.$set };
+    return { modifiedCount: 1 };
+  };
+  const mockPaymentUpsert = async (_filter, update) => {
+    paymentRecord = { ...(paymentRecord || {}), ...update.$set };
+    return paymentRecord;
+  };
+  const failure = {
+    id: "pay_failed_1", order_id: "order_provider_2", amount: 5000,
+    currency: "INR", status: "failed", method: "card",
+  };
+  const capture = { ...failure, id: "pay_capture_2", status: "captured" };
+  try {
+    Payment.findOneAndUpdate = async () => { throw new Error("mock database unavailable"); };
+    await assert.rejects(recordCapturedPayment(capture), /database unavailable/);
+    assert.equal(orderUpdateCount, 0);
+    assert.equal(order.status, "pending");
+
+    Payment.findOneAndUpdate = mockPaymentUpsert;
+    await recordFailedPayment(failure);
+    assert.equal(paymentRecord.status, "failed");
+    await recordCapturedPayment(capture);
+    assert.equal(paymentRecord.status, "completed");
+    await recordFailedPayment({ ...failure, id: "pay_late_failure", status: "failed" });
+    assert.equal(paymentRecord.status, "completed");
+    assert.equal(order.status, "completed");
+  } finally {
+    Order.findOne = originalOrderFindOne;
+    Order.updateOne = originalOrderUpdateOne;
+    Payment.findOne = originalPaymentFindOne;
+    Payment.create = originalPaymentCreate;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
+    Payment.updateOne = originalPaymentUpdateOne;
+  }
 });

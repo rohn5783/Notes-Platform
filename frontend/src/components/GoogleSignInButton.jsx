@@ -97,7 +97,7 @@ export default function GoogleSignInButton({
       active = false;
       if (buttonElement) buttonElement.replaceChildren();
     };
-  }, [clientId, configLoading, darkMode]);
+  }, [action, clientId, configLoading, darkMode]);
 
   useEffect(() => {
     if (disabled && buttonRef.current) {

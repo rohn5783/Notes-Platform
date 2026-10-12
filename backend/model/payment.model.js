@@ -19,7 +19,7 @@ const paymentSchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    amountCents: { type: Number, required: true, min: 0 },
+    amountPaise: { type: Number, required: true, min: 0 },
     paymentMethod: { type: String, trim: true, maxlength: 40, default: null },
     status: {
       type: String,

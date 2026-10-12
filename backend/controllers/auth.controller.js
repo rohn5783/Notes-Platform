@@ -3,9 +3,11 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { OAuth2Client } from "google-auth-library";
 import User from "../model/user.model.js";
-import { sendMail } from "../config/mailer.js";
+import { sendMail, sendVerificationMail } from "../config/mailer.js";
 
 const tokenLifetime = "1d";
+const verificationLifetimeMs = 30 * 60 * 1000;
+const verificationCooldownMs = 60 * 1000;
 const cookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
@@ -32,7 +34,50 @@ function publicUser(user) {
     displayName: user.displayName || user.username,
     email: user.email,
     role: user.role ?? "buyer",
+    emailVerified: user.emailVerified === true,
   };
+}
+
+export function createVerificationToken() {
+  const token = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  return { token, tokenHash };
+}
+
+function verificationLink(token) {
+  const baseUrl = process.env.VERIFICATION_BASE_URL || process.env.APP_URL ||
+    (process.env.NODE_ENV === "production" ? "" : "http://localhost:5173");
+  const base = new URL(baseUrl);
+  if (base.username || base.password || (process.env.NODE_ENV === "production" && base.protocol !== "https:")) {
+    throw new Error("VERIFICATION_BASE_URL must be a valid HTTPS application URL.");
+  }
+  const link = new URL("/verify-email", base.origin);
+  link.hash = `token=${token}`;
+  return link.toString();
+}
+
+async function issueVerificationEmail(user) {
+  const { token, tokenHash } = createVerificationToken();
+  user.emailVerified = false;
+  user.emailVerificationToken = tokenHash;
+  user.emailVerificationExpires = new Date(Date.now() + verificationLifetimeMs);
+  user.emailVerificationSentAt = new Date();
+  await user.save();
+  try {
+    await sendVerificationMail({
+      to: user.email,
+      username: user.username,
+      verificationUrl: verificationLink(token),
+    });
+    return true;
+  } catch (error) {
+    await User.updateOne(
+      { _id: user._id, emailVerificationToken: tokenHash },
+      { $unset: { emailVerificationToken: 1, emailVerificationExpires: 1, emailVerificationSentAt: 1 } },
+    );
+    console.error("Email-verification delivery failed:", error.message);
+    return false;
+  }
 }
 
 function isConfiguredSellerEmail(email) {
@@ -147,11 +192,17 @@ export async function register(req, res) {
       email,
       password,
       role: requestedRole,
+      emailVerified: false,
     });
+    const verificationEmailSent = await issueVerificationEmail(user);
     return res.status(201).json({
       success: true,
-      message: "Account created successfully.",
-      ...startSession(user, res),
+      code: "EMAIL_VERIFICATION_REQUIRED",
+      message: verificationEmailSent
+        ? "Account created. Check your email to verify your address before signing in."
+        : "Account created, but the verification email could not be sent. Use resend verification after email is configured.",
+      verificationEmailSent,
+      user: publicUser(user),
     });
   } catch (error) {
     if (error?.code === 11000) {
@@ -200,6 +251,13 @@ export async function login(req, res) {
       return res
         .status(401)
         .json({ success: false, message: "Invalid email or password." });
+    }
+    if (user.emailVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_VERIFICATION_REQUIRED",
+        message: "Verify your email address before signing in.",
+      });
     }
     return res.status(200).json({
       success: true,
@@ -295,6 +353,16 @@ export async function googleLogin(req, res) {
       }
     }
 
+    // Google ID tokens are accepted only after verifyIdToken, and the provider
+    // payload above explicitly required email_verified === true.
+    if (user.emailVerified !== true) {
+      user.emailVerified = true;
+      user.emailVerificationToken = undefined;
+      user.emailVerificationExpires = undefined;
+      user.emailVerificationSentAt = undefined;
+      await user.save();
+    }
+
     await promoteConfiguredSeller(user, email);
 
     return res.status(200).json({
@@ -381,6 +449,50 @@ export async function getMe(req, res) {
       .status(500)
       .json({ success: false, message: "Unable to fetch account." });
   }
+}
+
+export async function verifyEmail(req, res) {
+  const { token } = req.body || {};
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ success: false, message: "The verification link is invalid or has expired." });
+  }
+  try {
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await User.findOneAndUpdate(
+      { emailVerificationToken: tokenHash, emailVerificationExpires: { $gt: new Date() }, emailVerified: false },
+      { $set: { emailVerified: true }, $unset: { emailVerificationToken: 1, emailVerificationExpires: 1, emailVerificationSentAt: 1 } },
+      { new: true },
+    );
+    if (!user) {
+      return res.status(400).json({ success: false, message: "The verification link is invalid, expired, or already used." });
+    }
+    return res.json({ success: true, message: "Email verified. You can now sign in." });
+  } catch (error) {
+    console.error("Email verification failed:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to verify this email right now." });
+  }
+}
+
+export async function resendVerification(req, res) {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  }
+  try {
+    const user = await User.findOne({ email }).select("+emailVerificationSentAt");
+    if (user && user.emailVerified !== true) {
+      const lastSentAt = user.emailVerificationSentAt?.getTime?.() ?? 0;
+      if (Date.now() - lastSentAt >= verificationCooldownMs) {
+        await issueVerificationEmail(user);
+      }
+    }
+  } catch (error) {
+    console.error("Verification resend failed:", error.message);
+  }
+  return res.status(202).json({
+    success: true,
+    message: "If an unverified account exists for that email, a verification link will be sent when delivery is available.",
+  });
 }
 
 export async function forgotPassword(req, res) {

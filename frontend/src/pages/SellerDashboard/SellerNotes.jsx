@@ -5,17 +5,8 @@ import {
   getSellerNotes,
   uploadSellerNoteFile,
 } from '../../api/seller';
-
-const money = (cents) => new Intl.NumberFormat(undefined, {
-  style: 'currency',
-  currency: 'INR',
-}).format(cents / 100);
-
-function parsePriceCents(value) {
-  if (!/^\d{1,8}(\.\d{1,2})?$/.test(value)) return null;
-  const [rupees, paise = ''] = value.split('.');
-  return Number(rupees) * 100 + Number(paise.padEnd(2, '0'));
-}
+import { apiUrl } from '../../api/base';
+import { formatInrFromPaise as money, parseInrToPaise } from '../../api/money';
 
 const emptyForm = {
   title: '',
@@ -30,7 +21,7 @@ export default function SellerNotes() {
   const [notes, setNotes] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
-  const [isDragging, setIsDragging] = useState(false);
+  const [draftNoteId, setDraftNoteId] = useState('');
   const [loading, setLoading] = useState(false);
   const [notesLoading, setNotesLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,8 +69,8 @@ export default function SellerNotes() {
     setError('');
     setNotice('');
 
-    const priceCents = parsePriceCents(form.price);
-    if (priceCents === null) {
+    const pricePaise = parseInrToPaise(form.price);
+    if (pricePaise === null) {
       setError('Enter a valid price in rupees. Use 0 for a free note.');
       return;
     }
@@ -94,19 +85,25 @@ export default function SellerNotes() {
 
     setLoading(true);
     try {
-      const created = await createSellerNote({
-        title: form.title.trim(),
-        subject: form.subject.trim(),
-        description: form.description.trim(),
-        priceCents,
-        promoCode: form.promoCode.trim().toUpperCase(),
-        discountPercent: form.discountPercent ? Number(form.discountPercent) : null,
-      });
+      let noteId = draftNoteId;
+      if (!noteId) {
+        const created = await createSellerNote({
+          title: form.title.trim(),
+          subject: form.subject.trim(),
+          description: form.description.trim(),
+          pricePaise,
+          promoCode: form.promoCode.trim().toUpperCase(),
+          discountPercent: form.discountPercent ? Number(form.discountPercent) : null,
+        });
+        noteId = created.note._id;
+        setDraftNoteId(noteId);
+      }
 
-      await uploadSellerNoteFile(created.note._id, file);
+      await uploadSellerNoteFile(noteId, file);
       setNotice('Your note is published in the marketplace.');
       setForm(emptyForm);
       setFile(null);
+      setDraftNoteId('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       await loadNotes();
     } catch (requestError) {
@@ -131,11 +128,11 @@ export default function SellerNotes() {
   }
 
   const publishedNotes = notes.filter((note) => note.status === 'published');
-  const previewPriceCents = parsePriceCents(form.price);
+  const previewPricePaise = parseInrToPaise(form.price);
   const discountPercent = Number(form.discountPercent);
-  const discountedPriceCents = previewPriceCents === null || !Number.isInteger(discountPercent)
+  const discountedPricePaise = previewPricePaise === null || !Number.isInteger(discountPercent)
     ? null
-    : Math.floor(previewPriceCents * (100 - discountPercent) / 100);
+    : Math.floor(previewPricePaise * (100 - discountPercent) / 100);
 
   return (
     <div className="seller-page nv-upload-page">
@@ -263,7 +260,7 @@ export default function SellerNotes() {
               <span className={`material-symbols-outlined${loading ? ' nv-spin' : ''}`}>
                 {loading ? 'progress_activity' : 'publish'}
               </span>
-              <span>{loading ? 'Publishing…' : 'Publish note'}</span>
+              <span>{loading ? (draftNoteId ? 'Uploading PDF…' : 'Creating draft…') : draftNoteId ? 'Retry PDF upload' : 'Publish note'}</span>
             </button>
           </form>
         </section>
@@ -287,13 +284,13 @@ export default function SellerNotes() {
             </p>
             <div className="nv-preview-footer">
               <div className="nv-preview-price-wrap">
-                {discountedPriceCents !== null ? (
+                {discountedPricePaise !== null ? (
                   <>
                     <span className="nv-preview-price-label">Promo price</span>
-                    <strong className="nv-preview-price">{money(discountedPriceCents)}</strong>
-                    {previewPriceCents !== null && (
+                    <strong className="nv-preview-price">{money(discountedPricePaise)}</strong>
+                    {previewPricePaise !== null && (
                       <small className="seller-muted">
-                        {money(previewPriceCents)} · {discountPercent}% off
+                        {money(previewPricePaise)} · {discountPercent}% off
                       </small>
                     )}
                   </>
@@ -301,7 +298,7 @@ export default function SellerNotes() {
                   <>
                     <span className="nv-preview-price-label">Price</span>
                     <strong className="nv-preview-price">
-                      {previewPriceCents === null ? '—' : previewPriceCents === 0 ? 'Free' : money(previewPriceCents)}
+                      {previewPricePaise === null ? '—' : previewPricePaise === 0 ? 'Free' : money(previewPricePaise)}
                     </strong>
                   </>
                 )}
@@ -342,7 +339,7 @@ export default function SellerNotes() {
                 {notes.map((note) => (
                   <tr key={note._id}>
                     <td className="nv-note-cell"><strong>{note.title}</strong><small className="seller-muted">{note.subject}</small></td>
-                    <td className="nv-price-cell">{money(note.priceCents)}</td>
+                    <td className="nv-price-cell">{money(note.pricePaise)}</td>
                     <td>{note.promoCode ? `${note.promoCode} · ${note.discountPercent}%` : '—'}</td>
                     <td><span className={`seller-status ${note.status}`}>{note.status}</span></td>
                     <td className="seller-muted">
@@ -354,7 +351,7 @@ export default function SellerNotes() {
                       <div className="nv-row-actions">
                         {note.status === 'published' && (
                           <a
-                            href={`/api/seller/notes/${encodeURIComponent(note._id)}/file`}
+                            href={apiUrl(`/seller/notes/${encodeURIComponent(note._id)}/file`)}
                             className="nv-action-link"
                             target="_blank"
                             rel="noopener noreferrer"

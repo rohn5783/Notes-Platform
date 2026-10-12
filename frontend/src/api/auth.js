@@ -1,4 +1,6 @@
-const API_BASE = '/api/auth';
+import { apiUrl } from './base';
+
+const API_BASE = apiUrl('/auth');
 
 async function request(endpoint, options = {}) {
   const res = await fetch(`${API_BASE}${endpoint}`, {
@@ -12,6 +14,7 @@ async function request(endpoint, options = {}) {
   if (!res.ok) {
     const error = new Error(data.message || 'Something went wrong');
     error.status = res.status;
+    error.code = data.code;
     throw error;
   }
 
@@ -45,6 +48,14 @@ export function logoutUser() {
 
 export function getMe() {
   return request('/me');
+}
+
+export function verifyEmail({ token }) {
+  return request('/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export function resendVerification({ email }) {
+  return request('/resend-verification', { method: 'POST', body: JSON.stringify({ email }) });
 }
 
 export function forgotPassword({ email }) {

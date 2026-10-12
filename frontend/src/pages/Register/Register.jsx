@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
 import ThemeToggle from "../../components/ThemeToggle";
 import GoogleSignInButton from "../../components/GoogleSignInButton";
+import { resendVerification } from "../../api/auth";
 import useTheme from "../../hooks/useTheme";
 import "./Register.css";
 
@@ -19,6 +20,8 @@ export default function Register({ googleClientId }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [verificationNotice, setVerificationNotice] = useState("");
 
   function handleChange(e) {
     setForm((current) => ({ ...current, [e.target.name]: e.target.value }));
@@ -43,8 +46,22 @@ export default function Register({ googleClientId }) {
     setSubmitting(true);
     setError("");
     try {
-      await register(form);
-      navigate("/");
+      const result = await register(form);
+      setVerificationEmail(form.email.trim());
+      setVerificationNotice(result.message);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    setSubmitting(true);
+    setError("");
+    try {
+      const result = await resendVerification({ email: verificationEmail });
+      setVerificationNotice(result.message);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -85,7 +102,17 @@ export default function Register({ googleClientId }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form" noValidate>
+        {verificationNotice && (
+          <div className="auth-success" role="status">
+            <p>{verificationNotice}</p>
+            <p>Verify your email before signing in or using buyer and seller features.</p>
+            <button type="button" className="auth-submit" onClick={handleResendVerification} disabled={submitting}>
+              Resend verification email
+            </button>
+          </div>
+        )}
+
+        {!verificationNotice && <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="form-group">
             <label htmlFor="register-username">Username</label>
             <input
@@ -166,18 +193,18 @@ export default function Register({ googleClientId }) {
           <button type="submit" className="auth-submit" disabled={submitting}>
             {submitting ? <span className="spinner" /> : "Create account"}
           </button>
-        </form>
+        </form>}
 
-        <div className="auth-divider">
+        {!verificationNotice && <div className="auth-divider">
           <span>OR</span>
-        </div>
-        <GoogleSignInButton
+        </div>}
+        {!verificationNotice && <GoogleSignInButton
           onCredential={handleGoogleCredential}
           disabled={submitting}
           darkMode={darkMode}
           action="signup_with"
           clientId={googleClientId}
-        />
+        />}
 
         <p className="auth-footer">
           Already have an account? <Link to="/login">Sign in</Link>

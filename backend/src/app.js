@@ -1,6 +1,17 @@
 import express from "express";
+import crypto from "node:crypto";
+import mongoose from "mongoose";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 const app = express();
+
+app.use((req, res, next) => {
+  const suppliedId = req.get("x-request-id");
+  req.requestId = suppliedId && /^[A-Za-z0-9._:-]{1,80}$/.test(suppliedId)
+    ? suppliedId
+    : crypto.randomUUID();
+  res.setHeader("X-Request-ID", req.requestId);
+  next();
+});
 
 const limiter = createApiRateLimit("global-api", {
   windowMs: 15 * 60 * 1000,
@@ -8,6 +19,15 @@ const limiter = createApiRateLimit("global-api", {
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { success: false, message: "Too many requests. Try again later." },
+});
+
+app.get("/health/live", (_req, res) => res.status(200).json({ status: "ok" }));
+app.get("/health/ready", (_req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1;
+  return res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? "ready" : "not_ready",
+    dependencies: { mongodb: databaseReady ? "up" : "down" },
+  });
 });
 
 app.use(limiter);
@@ -48,9 +68,16 @@ app.use("/api", (req, res, next) => {
   res.on("finish", () => {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
     const path = `${req.baseUrl}${req.path}`;
-    console.log(
-      `[API] ${new Date().toISOString()} ${req.method} ${path} ${res.statusCode} ${durationMs.toFixed(1)}ms`,
-    );
+    console.log(JSON.stringify({
+      level: res.statusCode >= 500 ? "error" : "info",
+      event: "http_request",
+      timestamp: new Date().toISOString(),
+      requestId: req.requestId,
+      method: req.method,
+      path,
+      status: res.statusCode,
+      durationMs: Number(durationMs.toFixed(1)),
+    }));
   });
 
   next();
@@ -79,12 +106,16 @@ app.get("/", (req, res) => {
   res.json({ message: "API is running" });
 });
 
-app.use((error, _req, res, next) => {
+app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = Number.isInteger(error.status) ? error.status : 500;
-  if (status >= 500) console.error("Unhandled API error:", error.message);
+  if (status >= 500) console.error(JSON.stringify({
+    level: "error", event: "unhandled_api_error", requestId: req.requestId,
+    status, message: error.message,
+  }));
   return res.status(status).json({
     success: false,
+    requestId: req.requestId,
     message:
       status === 413
         ? "Request is too large. PDF files must be 10 MB or smaller."

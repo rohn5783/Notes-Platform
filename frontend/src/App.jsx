@@ -18,6 +18,7 @@ import BuyerNotes from "./pages/BuyerDashboard/BuyerNotes";
 import BuyerSettings from "./pages/BuyerDashboard/BuyerSettings";
 import BuyerSupport from "./pages/BuyerDashboard/BuyerSupport";
 import WhatsAppSupportWidget from "./components/WhatsAppSupportWidget";
+import VerifyEmail from "./pages/VerifyEmail/VerifyEmail";
 
 function PrivateRoute({ children, role }) {
   const { user, loading } = useAuth();
@@ -111,6 +112,7 @@ export default function App() {
             </GuestRoute>
           }
         />
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route
           path="/forgot-password"
           element={

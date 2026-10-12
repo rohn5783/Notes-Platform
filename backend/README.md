@@ -43,6 +43,14 @@ if MongoDB is unavailable or the one-seller index cannot be created. Authenticat
 middleware reads the current role from MongoDB. Buyer and seller API routes require
 the matching role.
 
+New password accounts require email verification before sign-in or access to buyer
+and seller APIs. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`,
+`MAIL_FROM_EMAIL`, and `VERIFICATION_BASE_URL` (or `APP_URL`) for verification
+and password-reset delivery. Tokens are random, stored hashed, expire, and are
+single use. Existing accounts without the verification field are migrated as
+verified to preserve access. Google sign-in requires Google's verified identity
+claim before it marks an account verified.
+
 Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
 `APP_URL`, `GOOGLE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
@@ -71,5 +79,7 @@ settlements and seller payouts are managed through the merchant's Razorpay accou
 and are not initiated by this application.
 
 Order and payment pages read seller-owned records from their MongoDB collections.
-Order creation uses server-side note prices; client requests cannot set amounts or
-mark orders and payments complete.
+Order creation uses server-side note prices in integer INR paise; client requests
+cannot set amounts or mark orders and payments complete. MongoDB startup renames
+the historical `*Cents` money fields to `*Paise` without changing their numeric
+values. Back up the database before the first deployment that runs this migration.

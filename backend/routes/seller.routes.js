@@ -1,7 +1,7 @@
 import { Router } from "express";
 import express from "express";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
-import { authUser, requireRole } from "../middleware/auth.middleware.js";
+import { authUser, requireRole, requireVerifiedEmail } from "../middleware/auth.middleware.js";
 import {
   createNote,
   createSupportTicket,
@@ -33,7 +33,7 @@ const supportLimiter = createApiRateLimit("seller-support", {
     res.status(429).json({ success: false, message: "Too many support requests. Try again later." }),
 });
 
-sellerRouter.use(authUser, requireRole("seller"));
+sellerRouter.use(authUser, requireRole("seller"), requireVerifiedEmail);
 sellerRouter.get("/dashboard", getSellerDashboard);
 sellerRouter.get("/notes", listNotes);
 sellerRouter.post("/notes", createNote);

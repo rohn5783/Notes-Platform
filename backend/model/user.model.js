@@ -25,6 +25,11 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 254,
     },
+    // New password accounts must prove mailbox ownership before accessing the app.
+    emailVerified: { type: Boolean, default: false, required: true, index: true },
+    emailVerificationToken: { type: String, select: false, index: true },
+    emailVerificationExpires: { type: Date, select: false },
+    emailVerificationSentAt: { type: Date, select: false },
     googleId: {
       type: String,
       select: false,

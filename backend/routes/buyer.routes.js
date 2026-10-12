@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
-import { authUser, requireRole } from "../middleware/auth.middleware.js";
+import { authUser, requireRole, requireVerifiedEmail } from "../middleware/auth.middleware.js";
 import {
   createBuyerSupportTicket,
   createNoteCheckout,
@@ -37,7 +37,7 @@ const verifyPaymentLimiter = createApiRateLimit("buyer-payment-verify", {
     res.status(429).json({ success: false, message: "Too many payment checks. Try again later." }),
 });
 
-buyerRouter.use(authUser, requireRole("buyer"));
+buyerRouter.use(authUser, requireRole("buyer"), requireVerifiedEmail);
 buyerRouter.get("/notes", getCatalog);
 buyerRouter.get("/orders", getBuyerOrders);
 buyerRouter.post("/notes/:noteId/checkout", checkoutLimiter, createNoteCheckout);

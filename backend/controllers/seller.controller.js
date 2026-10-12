@@ -45,7 +45,7 @@ function validateNoteFields(body = {}) {
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   const description =
     typeof body.description === "string" ? body.description.trim() : "";
-  const priceCents = body.priceCents;
+  const pricePaise = body.pricePaise;
   const promoCode = typeof body.promoCode === "string"
     ? body.promoCode.trim().toUpperCase()
     : "";
@@ -56,7 +56,7 @@ function validateNoteFields(body = {}) {
   if (!title || title.length > 120) return { error: "Enter a title up to 120 characters." };
   if (!subject || subject.length > 80) return { error: "Enter a subject up to 80 characters." };
   if (description.length > 1000) return { error: "Description must be 1000 characters or fewer." };
-  if (!Number.isSafeInteger(priceCents) || priceCents < 0 || priceCents > 100000000) {
+  if (!Number.isSafeInteger(pricePaise) || pricePaise < 0 || pricePaise > 100000000) {
     return { error: "Enter a valid price." };
   }
   if (promoCode && !/^[A-Z0-9_-]{3,32}$/.test(promoCode)) {
@@ -74,7 +74,7 @@ function validateNoteFields(body = {}) {
       title,
       subject,
       description,
-      priceCents,
+      pricePaise,
       promoCode: promoCode || null,
       discountPercent,
     },
@@ -94,11 +94,11 @@ export async function getSellerDashboard(req, res) {
         {
           $group: {
             _id: null,
-            paidCents: {
-              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            paidPaise: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountPaise", 0] },
             },
-            pendingCents: {
-              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountCents", 0] },
+            pendingPaise: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountPaise", 0] },
             },
           },
         },
@@ -112,8 +112,8 @@ export async function getSellerDashboard(req, res) {
         pendingOrders,
         completedOrders,
         totalOrders,
-        paidCents: paymentTotals[0]?.paidCents ?? 0,
-        pendingPaymentCents: paymentTotals[0]?.pendingCents ?? 0,
+        paidPaise: paymentTotals[0]?.paidPaise ?? 0,
+        pendingPaymentPaise: paymentTotals[0]?.pendingPaise ?? 0,
       },
     });
   } catch (error) {
@@ -125,7 +125,7 @@ export async function getSellerDashboard(req, res) {
 export async function listNotes(req, res) {
   try {
     const notes = await Note.find({ sellerId: req.userId })
-      .select("title subject description priceCents promoCode discountPercent fileSize status createdAt updatedAt")
+      .select("title subject description pricePaise promoCode discountPercent fileSize status createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -341,18 +341,18 @@ export async function getPayments(req, res) {
         {
           $group: {
             _id: null,
-            completedCents: {
-              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            completedPaise: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountPaise", 0] },
             },
-            pendingCents: {
-              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountCents", 0] },
+            pendingPaise: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amountPaise", 0] },
             },
             transactionCount: { $sum: 1 },
           },
         },
       ]),
       Payment.find({ sellerId: req.userId })
-        .select("orderId buyerId amountCents paymentMethod status createdAt updatedAt")
+        .select("orderId buyerId amountPaise paymentMethod status createdAt updatedAt")
         .sort({ createdAt: -1 })
         .limit(pageSize)
         .skip((page - 1) * pageSize)
@@ -371,7 +371,7 @@ export async function getPayments(req, res) {
 
     return res.json({
       success: true,
-      summary: summary[0] ?? { completedCents: 0, pendingCents: 0, transactionCount: 0 },
+      summary: summary[0] ?? { completedPaise: 0, pendingPaise: 0, transactionCount: 0 },
       payments,
       pagination: {
         page,

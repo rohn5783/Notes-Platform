@@ -13,6 +13,7 @@ export default function Login({ googleClientId }) {
 
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -25,11 +26,13 @@ export default function Login({ googleClientId }) {
     e.preventDefault();
     setSubmitting(true);
     setError("");
+    setVerificationRequired(false);
     try {
       await login(form);
       navigate("/");
     } catch (err) {
       setError(err.message);
+      setVerificationRequired(err.code === "EMAIL_VERIFICATION_REQUIRED");
     } finally {
       setSubmitting(false);
     }
@@ -82,6 +85,7 @@ export default function Login({ googleClientId }) {
             {error}
           </div>
         )}
+        {verificationRequired && <p className="auth-footer"><Link to="/verify-email">Verify or resend your email link</Link></p>}
 
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="form-group">

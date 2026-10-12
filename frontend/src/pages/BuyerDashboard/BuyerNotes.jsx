@@ -5,14 +5,15 @@ import {
   getBuyerOrders,
   verifyNoteCheckout,
 } from '../../api/buyer';
+import { apiUrl } from '../../api/base';
 import { useAuth } from '../../context/useAuth';
 
-const formatPrice = (cents) =>
+const formatPrice = (paise) =>
   new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     maximumFractionDigits: 0,
-  }).format((cents || 0) / 100);
+  }).format((paise || 0) / 100);
 
 const formatSize = (bytes) =>
   bytes >= 1024 * 1024
@@ -194,8 +195,8 @@ export default function BuyerNotes() {
       return matchesCategory && matchesSearch;
     })
     .sort((a, b) => {
-      if (sortBy === 'price-low') return a.priceCents - b.priceCents;
-      if (sortBy === 'price-high') return b.priceCents - a.priceCents;
+      if (sortBy === 'price-low') return a.pricePaise - b.pricePaise;
+      if (sortBy === 'price-high') return b.pricePaise - a.pricePaise;
       if (sortBy === 'title') return a.title.localeCompare(b.title);
       return new Date(b.createdAt) - new Date(a.createdAt); // newest
     });
@@ -367,14 +368,14 @@ export default function BuyerNotes() {
                   <div className="nv-note-price-wrap">
                     <span className="nv-note-price-label">Price</span>
                     <strong className="nv-note-price-val">
-                      {note.priceCents === 0 ? 'Free' : formatPrice(note.priceCents)}
+                      {note.pricePaise === 0 ? 'Free' : formatPrice(note.pricePaise)}
                     </strong>
                   </div>
 
                   {alreadyPurchased ? (
                     <a
                       className="nv-btn-download"
-                      href={`/api/buyer/notes/${encodeURIComponent(note._id)}/file`}
+                      href={apiUrl(`/buyer/notes/${encodeURIComponent(note._id)}/file`)}
                       title="Download PDF"
                     >
                       <span className="material-symbols-outlined">download</span>
@@ -399,7 +400,7 @@ export default function BuyerNotes() {
                           <span className="material-symbols-outlined">
                             shopping_cart
                           </span>
-                          {note.priceCents === 0 ? 'Get Note' : 'Buy Note'}
+                          {note.pricePaise === 0 ? 'Get Note' : 'Buy Note'}
                         </>
                       )}
                     </button>

@@ -40,8 +40,8 @@ function checkoutPayload(order, note) {
       orderId: order._id,
       razorpayOrderId: order.razorpayOrderId,
       keyId: razorpayKeyId(),
-      amount: order.amountCents,
-      originalAmount: order.originalAmountCents ?? note.priceCents,
+      amount: order.amountPaise,
+      originalAmount: order.originalAmountPaise ?? note.pricePaise,
       promoCode: order.promoCode || null,
       discountPercent: order.promoCode ? note.discountPercent : null,
       currency: "INR",
@@ -60,9 +60,12 @@ export async function createNoteCheckout(req, res) {
 
   try {
     const note = await Note.findOne({ _id: noteId, status: "published" })
-      .select("title priceCents promoCode discountPercent sellerId +cloudinaryPublicId")
+      .select("title pricePaise promoCode discountPercent sellerId +cloudinaryPublicId")
       .lean();
     if (!note?.cloudinaryPublicId) return fail(res, 404, "Published note not found.");
+    if (note.sellerId?.toString() === req.userId) {
+      return fail(res, 403, "You cannot purchase your own note.");
+    }
 
     const submittedPromoCode = typeof req.body?.promoCode === "string"
       ? req.body.promoCode.trim().toUpperCase()
@@ -76,10 +79,10 @@ export async function createNoteCheckout(req, res) {
     if (submittedPromoCode && !Number.isInteger(note.discountPercent)) {
       return fail(res, 400, "This note does not have an active promo discount.");
     }
-    const originalAmountCents = note.priceCents;
-    const amountCents = submittedPromoCode
-      ? Math.floor(originalAmountCents * (100 - note.discountPercent) / 100)
-      : originalAmountCents;
+    const originalAmountPaise = note.pricePaise;
+    const amountPaise = submittedPromoCode
+      ? Math.floor(originalAmountPaise * (100 - note.discountPercent) / 100)
+      : originalAmountPaise;
 
     const priorRequest = await Order.findOne({ buyerId: req.userId, idempotencyKey })
       .select("+razorpayOrderId +activeCheckoutKey +checkoutReady")
@@ -92,7 +95,7 @@ export async function createNoteCheckout(req, res) {
         return res.json({ success: true, purchased: true, orderId: priorRequest._id });
       }
       if (
-        priorRequest.amountCents !== amountCents ||
+        priorRequest.amountPaise !== amountPaise ||
         (priorRequest.promoCode || null) !== (submittedPromoCode || null)
       ) {
         return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
@@ -121,7 +124,7 @@ export async function createNoteCheckout(req, res) {
     }).select("+razorpayOrderId +activeCheckoutKey +checkoutReady").lean();
     if (existingCheckout) {
       if (
-        existingCheckout.amountCents !== amountCents ||
+        existingCheckout.amountPaise !== amountPaise ||
         (existingCheckout.promoCode || null) !== (submittedPromoCode || null)
       ) {
         return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
@@ -132,7 +135,7 @@ export async function createNoteCheckout(req, res) {
       return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
     }
 
-    if (amountCents > 0 && !hasRazorpayConfig()) {
+    if (amountPaise > 0 && !hasRazorpayConfig()) {
       return fail(res, 503, "Razorpay checkout is not configured on the server.");
     }
 
@@ -140,21 +143,21 @@ export async function createNoteCheckout(req, res) {
       buyerId: req.userId,
       sellerId: note.sellerId,
       noteId: note._id,
-      amountCents,
-      originalAmountCents,
+      amountPaise,
+      originalAmountPaise,
       promoCode: submittedPromoCode || null,
-      status: amountCents === 0 ? "completed" : "pending",
+      status: amountPaise === 0 ? "completed" : "pending",
       idempotencyKey,
-      ...(amountCents === 0 ? {} : { activeCheckoutKey }),
+      ...(amountPaise === 0 ? {} : { activeCheckoutKey }),
     });
 
-    if (amountCents === 0) {
+    if (amountPaise === 0) {
       return res.json({ success: true, purchased: true, orderId: order._id });
     }
 
     try {
       const razorpayOrder = await getRazorpayClient().orders.create({
-        amount: amountCents,
+        amount: amountPaise,
         currency: "INR",
         receipt: order._id.toString(),
         notes: { orderId: order._id.toString(), noteId: note._id.toString() },
@@ -165,7 +168,7 @@ export async function createNoteCheckout(req, res) {
         sellerId: note.sellerId,
         orderId: order._id,
         buyerId: req.userId,
-        amountCents,
+        amountPaise,
         status: "pending",
         providerOrderId: razorpayOrder.id,
       });
@@ -214,7 +217,7 @@ export async function verifyNoteCheckout(req, res) {
     let providerPayment = await razorpay.payments.fetch(razorpayPaymentId);
     if (
       providerPayment.order_id !== order.razorpayOrderId ||
-      providerPayment.amount !== order.amountCents ||
+      providerPayment.amount !== order.amountPaise ||
       providerPayment.currency !== "INR"
     ) {
       return fail(res, 400, "The payment does not match this order.");
@@ -227,7 +230,7 @@ export async function verifyNoteCheckout(req, res) {
     if (providerPayment.status === "authorized") {
       providerPayment = await razorpay.payments.capture(
         razorpayPaymentId,
-        order.amountCents,
+        order.amountPaise,
         "INR",
       );
       if (providerPayment.status === "captured") {
@@ -279,17 +282,17 @@ async function captureAuthorizedPayment(providerPayment) {
   ) return;
   const order = await Order.findOne({ razorpayOrderId: providerPayment.order_id })
     .select("+razorpayOrderId");
-  if (!order || order.amountCents !== providerPayment.amount) return;
+  if (!order || order.amountPaise !== providerPayment.amount) return;
 
   const capturedPayment = await getRazorpayClient().payments.capture(
     providerPayment.id,
-    order.amountCents,
+    order.amountPaise,
     "INR",
   );
   if (capturedPayment.status === "captured") await recordCapturedPayment(capturedPayment);
 }
 
-async function recordCapturedPayment(providerPayment) {
+export async function recordCapturedPayment(providerPayment) {
   if (
     !providerPayment?.order_id || !providerPayment?.id ||
     providerPayment.status !== "captured" || providerPayment.currency !== "INR"
@@ -297,24 +300,37 @@ async function recordCapturedPayment(providerPayment) {
 
   const order = await Order.findOne({ razorpayOrderId: providerPayment.order_id })
     .select("+razorpayOrderId +activeCheckoutKey");
-  if (!order || order.amountCents !== providerPayment.amount) return;
+  if (!order || order.amountPaise !== providerPayment.amount) return;
 
-  await Payment.findOneAndUpdate(
-    { providerOrderId: providerPayment.order_id },
-    {
-      $set: {
-        sellerId: order.sellerId,
-        orderId: order._id,
-        buyerId: order.buyerId,
-        amountCents: providerPayment.amount,
-        status: "completed",
-        paymentMethod: providerPayment.method || null,
-        providerOrderId: providerPayment.order_id,
-        providerReference: providerPayment.id,
-      },
-    },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
-  );
+  const completedPayment = {
+    sellerId: order.sellerId,
+    orderId: order._id,
+    buyerId: order.buyerId,
+    amountPaise: providerPayment.amount,
+    status: "completed",
+    paymentMethod: providerPayment.method || null,
+    providerOrderId: providerPayment.order_id,
+    providerReference: providerPayment.id,
+  };
+  try {
+    await Payment.findOneAndUpdate(
+      { providerOrderId: providerPayment.order_id },
+      { $set: completedPayment },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    // Concurrent webhook upserts can race on the unique provider-order index.
+    const racedPayment = await Payment.findOne({ providerOrderId: providerPayment.order_id })
+      .select("+providerOrderId +providerReference");
+    if (!racedPayment) throw error;
+    if (racedPayment.status !== "completed") {
+      await Payment.updateOne(
+        { _id: racedPayment._id, status: { $ne: "completed" } },
+        { $set: completedPayment },
+      );
+    }
+  }
   await Order.updateOne(
     { _id: order._id, status: { $ne: "completed" } },
     {
@@ -324,11 +340,11 @@ async function recordCapturedPayment(providerPayment) {
   );
 }
 
-async function recordFailedPayment(providerPayment) {
+export async function recordFailedPayment(providerPayment) {
   if (!providerPayment?.order_id || !providerPayment?.id) return;
   const order = await Order.findOne({ razorpayOrderId: providerPayment.order_id })
     .select("+razorpayOrderId");
-  if (!order || providerPayment.amount !== order.amountCents || providerPayment.currency !== "INR") return;
+  if (!order || providerPayment.amount !== order.amountPaise || providerPayment.currency !== "INR") return;
 
   const existingPayment = await Payment.findOne({ providerOrderId: providerPayment.order_id })
     .select("+providerOrderId +providerReference");
@@ -338,7 +354,7 @@ async function recordFailedPayment(providerPayment) {
     sellerId: order.sellerId,
     orderId: order._id,
     buyerId: order.buyerId,
-    amountCents: order.amountCents,
+    amountPaise: order.amountPaise,
     status: "failed",
     paymentMethod: providerPayment.method || null,
     providerOrderId: providerPayment.order_id,
@@ -379,7 +395,7 @@ export async function getCatalog(_req, res) {
       status: "published",
       cloudinaryPublicId: { $ne: null },
     })
-      .select("title subject description priceCents discountPercent fileSize createdAt sellerId")
+      .select("title subject description pricePaise discountPercent fileSize createdAt sellerId")
       .populate("sellerId", "username displayName")
       .sort({ createdAt: -1 })
       .limit(100)
@@ -417,8 +433,8 @@ export async function getBuyerOrders(req, res) {
           $group: {
             _id: null,
             completedCount: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
-            totalPaidCents: {
-              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountCents", 0] },
+            totalPaidPaise: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountPaise", 0] },
             },
             orderCount: { $sum: 1 },
           },
@@ -431,7 +447,7 @@ export async function getBuyerOrders(req, res) {
       success: true,
       orders,
       purchasedNoteIds: completedNoteIds.map((noteId) => noteId.toString()),
-      summary: summary[0] ?? { completedCount: 0, totalPaidCents: 0, orderCount: 0 },
+      summary: summary[0] ?? { completedCount: 0, totalPaidPaise: 0, orderCount: 0 },
       pagination: {
         page,
         pageSize,

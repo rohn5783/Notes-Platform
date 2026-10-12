@@ -44,6 +44,7 @@ export async function authUser(req, res, next) {
 
     req.userId = user._id.toString();
     req.userRole = user.role ?? "buyer";
+    req.emailVerified = user.emailVerified === true;
     return next();
   } catch (error) {
     console.error("Authentication check failed:", error.message);
@@ -52,6 +53,17 @@ export async function authUser(req, res, next) {
       message: "Unable to verify the authentication token right now.",
     });
   }
+}
+
+export function requireVerifiedEmail(req, res, next) {
+  if (!req.emailVerified) {
+    return res.status(403).json({
+      success: false,
+      code: "EMAIL_VERIFICATION_REQUIRED",
+      message: "Verify your email address before using this feature.",
+    });
+  }
+  return next();
 }
 
 export function requireRole(...allowedRoles) {

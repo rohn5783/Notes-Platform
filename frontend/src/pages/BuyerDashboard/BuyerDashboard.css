@@ -102,7 +102,7 @@
   background: var(--seller-accent);
   color: #ffffff;
   border-color: var(--seller-accent);
-  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow);
 }
 
 /* Platform Stats Bar */
@@ -661,7 +661,7 @@
   font-weight: 600;
   border: none;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+  box-shadow: var(--seller-button-shadow-compact);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 

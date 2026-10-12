@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getSellerPayments } from '../../api/seller';
 
-const money = (cents = 0) => new Intl.NumberFormat(undefined, {
+const money = (paise = 0) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
-}).format(cents / 100);
+}).format(paise / 100);
 
 export default function SellerPayments() {
   const [data, setData] = useState(null);
@@ -14,8 +14,6 @@ export default function SellerPayments() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError('');
     getSellerPayments(page)
       .then((result) => { if (active) setData(result); })
       .catch((requestError) => { if (active) setError(requestError.message); })
@@ -30,8 +28,8 @@ export default function SellerPayments() {
       </div>
       {error && <p className="seller-alert" role="alert">{error}</p>}
       <section className="seller-stat-grid">
-        <article className="seller-stat-card"><span>Captured payments</span><strong>{loading ? '—' : money(data?.summary?.completedCents || 0)}</strong></article>
-        <article className="seller-stat-card"><span>Pending payments</span><strong>{loading ? '—' : money(data?.summary?.pendingCents || 0)}</strong></article>
+        <article className="seller-stat-card"><span>Captured payments</span><strong>{loading ? '—' : money(data?.summary?.completedPaise || 0)}</strong></article>
+        <article className="seller-stat-card"><span>Pending payments</span><strong>{loading ? '—' : money(data?.summary?.pendingPaise || 0)}</strong></article>
         <article className="seller-stat-card"><span>Transactions</span><strong>{loading ? '—' : data?.summary?.transactionCount ?? 0}</strong></article>
       </section>
       <p className="seller-payout-note">These totals reflect payment records in Notes Platform. Payout settlements are handled outside this dashboard and are not included here.</p>
@@ -57,7 +55,7 @@ export default function SellerPayments() {
                         <strong>{buyer?.displayName || buyer?.username || 'Buyer account'}</strong>
                         {buyer?.email && <small className="seller-muted">{buyer.email}</small>}
                       </td>
-                      <td>{money(payment.amountCents)}</td>
+                      <td>{money(payment.amountPaise)}</td>
                       <td>{payment.paymentMethod || '—'}</td>
                       <td><span className={`seller-status ${payment.status}`}>{payment.status}</span></td>
                       <td>{new Date(payment.createdAt).toLocaleDateString()}</td>
@@ -70,11 +68,11 @@ export default function SellerPayments() {
         )}
         {!loading && data?.pagination?.totalPages > 1 && (
           <div className="seller-pagination" aria-label="Payment history pages">
-            <button type="button" className="seller-secondary-link" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page <= 1}>
+            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setError(''); setPage((current) => Math.max(1, current - 1)); }} disabled={page <= 1}>
               Previous
             </button>
             <span>Page {data.pagination.page} of {data.pagination.totalPages}</span>
-            <button type="button" className="seller-secondary-link" onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))} disabled={page >= data.pagination.totalPages}>
+            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setError(''); setPage((current) => Math.min(data.pagination.totalPages, current + 1)); }} disabled={page >= data.pagination.totalPages}>
               Next
             </button>
           </div>

@@ -15,9 +15,9 @@ try {
   // uncached database reads until Redis becomes available.
   void connectRedis();
   app.listen(port, () => {
-    console.log(`Server is running on port ${port}`);
+    console.log(JSON.stringify({ level: "info", event: "server_started", port }));
   });
 } catch (error) {
-  console.error("Server startup failed:", error.message);
+  console.error(JSON.stringify({ level: "error", event: "server_startup_failed", message: error.message }));
   process.exitCode = 1;
 }

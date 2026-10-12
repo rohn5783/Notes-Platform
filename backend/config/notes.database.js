@@ -16,6 +16,31 @@ export default async function connectDB() {
     { role: { $exists: false } },
     { $set: { role: "buyer" } },
   );
+  // Legacy fields already store INR paise; rename fields without changing values.
+  await Promise.all([
+    Note.collection.updateMany(
+      { pricePaise: { $exists: false }, priceCents: { $exists: true } },
+      { $rename: { priceCents: "pricePaise" } },
+    ),
+    Order.collection.updateMany(
+      { amountPaise: { $exists: false }, amountCents: { $exists: true } },
+      { $rename: { amountCents: "amountPaise" } },
+    ),
+    Order.collection.updateMany(
+      { originalAmountPaise: { $exists: false }, originalAmountCents: { $exists: true } },
+      { $rename: { originalAmountCents: "originalAmountPaise" } },
+    ),
+    Payment.collection.updateMany(
+      { amountPaise: { $exists: false }, amountCents: { $exists: true } },
+      { $rename: { amountCents: "amountPaise" } },
+    ),
+  ]);
+  // Preserve access for accounts that existed before email verification was added.
+  // New Mongoose-created accounts use the schema's false default.
+  await User.collection.updateMany(
+    { emailVerified: { $exists: false } },
+    { $set: { emailVerified: true } },
+  );
   // Do not accept traffic unless the unique seller constraint is installed.
   await Promise.all(
     [User, Note, Order, Payment, SupportTicket].map((model) => model.createIndexes()),

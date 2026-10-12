@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getSellerDashboard, getSellerOrders, getSellerNotes } from '../../api/seller';
 
-const money = (cents = 0) => new Intl.NumberFormat(undefined, {
+const money = (paise = 0) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
-}).format(cents / 100);
+}).format(paise / 100);
 
 function dateLabel(value) {
   if (!value) return '—';
@@ -49,7 +49,7 @@ export default function SellerOverview() {
     { label: 'Published notes', value: metricValue(dashboard?.noteCount), icon: 'description' },
     { label: 'Total orders', value: metricValue(dashboard?.totalOrders), icon: 'shopping_bag' },
     { label: 'Completed sales', value: metricValue(dashboard?.completedOrders), icon: 'check_circle' },
-    { label: 'Captured payments', value: loading ? '—' : money(dashboard?.paidCents), icon: 'payments' },
+    { label: 'Captured payments', value: loading ? '—' : money(dashboard?.paidPaise), icon: 'payments' },
   ];
 
   return (
@@ -109,7 +109,7 @@ export default function SellerOverview() {
                       <td>{order.buyerId?.displayName || order.buyerId?.username || 'Buyer'}</td>
                       <td>{order.noteId?.title || 'Note unavailable'}</td>
                       <td className="seller-muted">{dateLabel(order.createdAt)}</td>
-                      <td className="nv-price-cell">{money(order.amountCents)}</td>
+                      <td className="nv-price-cell">{money(order.amountPaise)}</td>
                       <td><span className={`seller-status ${order.status}`}>{order.status}</span></td>
                     </tr>
                   ))}
@@ -143,7 +143,7 @@ export default function SellerOverview() {
                     <h3 className="nv-note-item-title">{note.title}</h3>
                     <span className="nv-note-item-sub">{note.subject}</span>
                   </div>
-                  <strong className="nv-note-item-price">{money(note.priceCents)}</strong>
+                  <strong className="nv-note-item-price">{money(note.pricePaise)}</strong>
                 </article>
               ))}
             </div>

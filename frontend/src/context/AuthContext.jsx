@@ -15,7 +15,7 @@ export function AuthProvider({ children }) {
 
   async function register(fields) {
     const data = await registerUser(fields);
-    setUser(data.user);
+    setUser(data.user?.emailVerified ? data.user : null);
     return data;
   }
 

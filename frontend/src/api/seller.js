@@ -1,4 +1,6 @@
-const API_BASE = '/api/seller';
+import { apiUrl } from './base';
+
+const API_BASE = apiUrl('/seller');
 
 async function readResponse(response) {
   const data = await response.json().catch(() => ({}));

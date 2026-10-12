@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBuyerNotes, getBuyerOrders } from '../../api/buyer';
+import { apiUrl } from '../../api/base';
 
-const formatPrice = (cents = 0) => new Intl.NumberFormat('en-IN', {
+const formatPrice = (paise = 0) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
-}).format(cents / 100);
+}).format(paise / 100);
 
 export default function BuyerOverview() {
   const [notes, setNotes] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [orderSummary, setOrderSummary] = useState({ completedCount: 0, totalPaidCents: 0, orderCount: 0 });
+  const [orderSummary, setOrderSummary] = useState({ completedCount: 0, totalPaidPaise: 0, orderCount: 0 });
   const [selectedSubject, setSelectedSubject] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [ordersPage, setOrdersPage] = useState(1);
@@ -21,13 +22,12 @@ export default function BuyerOverview() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     Promise.all([getBuyerNotes(), getBuyerOrders(ordersPage)])
       .then(([catalog, purchaseData]) => {
         if (!active) return;
         setNotes(catalog.notes || []);
         setOrders(purchaseData.orders || []);
-        setOrderSummary(purchaseData.summary || { completedCount: 0, totalPaidCents: 0, orderCount: 0 });
+        setOrderSummary(purchaseData.summary || { completedCount: 0, totalPaidPaise: 0, orderCount: 0 });
         setOrdersPagination(purchaseData.pagination || null);
         setPurchasedNoteIds(purchaseData.purchasedNoteIds || []);
       })
@@ -76,7 +76,7 @@ export default function BuyerOverview() {
         </article>
         <article className="nv-metric-card">
           <span className="nv-metric-label">Total paid</span>
-          <strong className="nv-metric-val">{loading ? '—' : formatPrice(orderSummary.totalPaidCents)}</strong>
+          <strong className="nv-metric-val">{loading ? '—' : formatPrice(orderSummary.totalPaidPaise)}</strong>
         </article>
       </section>
 
@@ -101,12 +101,12 @@ export default function BuyerOverview() {
                   <tr key={order._id}>
                     <td>#{String(order._id).slice(-8).toUpperCase()}</td>
                     <td>{order.noteId?.title || 'Note unavailable'}</td>
-                    <td>{formatPrice(order.amountCents)}</td>
+                    <td>{formatPrice(order.amountPaise)}</td>
                     <td><span className={`seller-status ${order.status}`}>{order.status}</span></td>
                     <td>{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}</td>
                     <td>
                       {order.status === 'completed' && order.noteId?._id ? (
-                        <a className="nv-action-link" href={`/api/buyer/notes/${encodeURIComponent(order.noteId._id)}/file`}>
+                        <a className="nv-action-link" href={apiUrl(`/buyer/notes/${encodeURIComponent(order.noteId._id)}/file`)}>
                           <span className="material-symbols-outlined" aria-hidden="true">download</span>Download PDF
                         </a>
                       ) : <span className="seller-muted">Available after verification</span>}
@@ -119,9 +119,9 @@ export default function BuyerOverview() {
         )}
         {!loading && ordersPagination?.totalPages > 1 && (
           <div className="seller-pagination" aria-label="Purchase history pages">
-            <button type="button" className="seller-secondary-link" onClick={() => setOrdersPage((current) => Math.max(1, current - 1))} disabled={ordersPage <= 1}>Previous</button>
+            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setOrdersPage((current) => Math.max(1, current - 1)); }} disabled={ordersPage <= 1}>Previous</button>
             <span>Page {ordersPagination.page} of {ordersPagination.totalPages}</span>
-            <button type="button" className="seller-secondary-link" onClick={() => setOrdersPage((current) => Math.min(ordersPagination.totalPages, current + 1))} disabled={ordersPage >= ordersPagination.totalPages}>Next</button>
+            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setOrdersPage((current) => Math.min(ordersPagination.totalPages, current + 1)); }} disabled={ordersPage >= ordersPagination.totalPages}>Next</button>
           </div>
         )}
       </section>
@@ -177,7 +177,7 @@ export default function BuyerOverview() {
                   <div className="nv-note-card-footer">
                     <div className="nv-note-price-wrap">
                       <span className="nv-note-price-label">Price</span>
-                      <strong className="nv-note-price-val">{note.priceCents === 0 ? 'Free' : formatPrice(note.priceCents)}</strong>
+                      <strong className="nv-note-price-val">{note.pricePaise === 0 ? 'Free' : formatPrice(note.pricePaise)}</strong>
                     </div>
                     <Link className={purchased ? 'nv-btn-download' : 'nv-btn-buy'} to="/buyer/notes">
                       <span className="material-symbols-outlined" aria-hidden="true">{purchased ? 'download' : 'shopping_bag'}</span>

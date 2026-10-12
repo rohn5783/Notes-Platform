@@ -8,6 +8,8 @@ import {
   logout,
   register,
   resetPasswordHandler,
+  resendVerification,
+  verifyEmail,
 } from "../controllers/auth.controller.js";
 import { authUser } from "../middleware/auth.middleware.js";
 
@@ -51,8 +53,16 @@ const resetPasswordLimiter = createLimiter(
   10,
   "Too many password-reset attempts. Try again later.",
 );
+const verificationLimiter = createLimiter(
+  "auth-email-verification",
+  15 * 60 * 1000,
+  5,
+  "Too many verification requests. Try again later.",
+);
 
 authRouter.post("/register", registrationLimiter, register);
+authRouter.post("/verify-email", verificationLimiter, verifyEmail);
+authRouter.post("/resend-verification", verificationLimiter, resendVerification);
 authRouter.post("/login", loginLimiter, login);
 authRouter.post("/google", googleLoginLimiter, googleLogin);
 authRouter.post("/logout", logout);

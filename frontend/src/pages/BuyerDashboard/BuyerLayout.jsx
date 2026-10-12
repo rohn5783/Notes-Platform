@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import useTheme from '../../hooks/useTheme';
 import '../SellerDashboard/SellerDashboard.css';
@@ -15,11 +15,8 @@ const navigation = [
 export default function BuyerLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const [darkMode, toggleTheme] = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useEffect(() => setMobileMenuOpen(false), [pathname]);
 
   async function handleLogout() {
     try {
