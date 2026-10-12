@@ -216,7 +216,7 @@ All routes are under `/api`. Authentication uses an HTTP-only cookie; buyer and 
 
 ## Deployment
 
-Deploy the backend and frontend separately or behind a single origin. Configure all backend secrets in the hosting provider's secret manager; set `NODE_ENV=production`, HTTPS origins, cookie proxy settings, SMTP, MongoDB, and appropriate provider credentials. Set `VITE_API_BASE_URL` before building the frontend when the API has a separate origin. Run the backend startup migration against a backup before directing traffic to the new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
+The Vercel frontend proxies `/api` to the Render backend so authentication cookies stay first-party; production builds use this same-origin path. Keep the `/api` rewrite target in `frontend/vercel.json` aligned with the deployed backend URL. Configure all backend secrets in the hosting provider's secret manager; set `NODE_ENV=production`, the exact frontend `CLIENT_ORIGIN`, SMTP, MongoDB, and appropriate provider credentials. `VITE_API_BASE_URL` is only for local development against a separately hosted API. Run the backend startup migration against a backup before directing traffic to the new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
 
 ## Future improvements
 
