@@ -81,9 +81,34 @@ async function issueVerificationEmail(user) {
   }
 }
 
+function getConfiguredSellerEmails() {
+  const raw = process.env.SELLER_EMAIL ?? "";
+  if (!raw.trim()) return [];
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((value) => String(value).trim().toLowerCase())
+        .filter(Boolean);
+    }
+  } catch {
+    // Fall through to comma-delimited parsing below.
+  }
+
+  return raw
+    .replace(/^\[|\]$/g, "")
+    .split(/[\n,]/)
+    .map((value) => value.replace(/^['"]|['"]$/g, "").trim().toLowerCase())
+    .filter(Boolean);
+}
+
 function isConfiguredSellerEmail(email) {
-  const configuredEmail = process.env.SELLER_EMAIL?.trim().toLowerCase();
-  return Boolean(configuredEmail && email === configuredEmail);
+  const normalizedEmail = String(email ?? "").trim().toLowerCase();
+  if (!normalizedEmail) return false;
+
+  const configuredEmails = getConfiguredSellerEmails();
+  return configuredEmails.includes(normalizedEmail);
 }
 
 async function promoteConfiguredSeller(user, email) {
