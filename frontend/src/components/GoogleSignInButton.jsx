@@ -149,6 +149,11 @@ export default function GoogleSignInButton({
           <span className="google-signin-loading" aria-hidden="true" />
         )}
       </div>
+      {configLoading && (
+        <p className="google-signin-message" role="status">
+          Connecting to Google sign-in. Retrying automatically…
+        </p>
+      )}
       {(error || (!clientId && !configLoading)) && (
         <p className="google-signin-message" role="status">
           {error ||

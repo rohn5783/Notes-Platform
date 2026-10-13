@@ -27,19 +27,31 @@ async function buyerRequest(endpoint, options = {}) {
 
 export const getBuyerNotes = () => buyerRequest('/notes');
 export async function getBuyerDemoPreview(noteId) {
-  const response = await fetch(`${API_BASE}/notes/${encodeURIComponent(noteId)}/demo-preview`, {
-    credentials: 'include',
-    headers: { Accept: 'application/pdf' },
-  });
-  if (!response.ok) {
-    const errorBlob = await response.blob();
-    throw new Error(await getPdfResponseError(errorBlob, 'Unable to load the free demo.'));
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${API_BASE}/notes/${encodeURIComponent(noteId)}/demo-preview`, {
+      credentials: 'include',
+      headers: { Accept: 'application/pdf' },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const errorBlob = await response.blob();
+      throw new Error(await getPdfResponseError(errorBlob, 'Unable to load the free demo.'));
+    }
+    const pdf = await response.blob();
+    if (!(await isPdfBlob(pdf))) {
+      throw new Error(await getPdfResponseError(pdf, 'The server did not return a valid demo PDF.'));
+    }
+    return pdf;
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('The demo PDF request timed out. Check your connection and retry.');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
   }
-  const pdf = await response.blob();
-  if (!(await isPdfBlob(pdf))) {
-    throw new Error(await getPdfResponseError(pdf, 'The server did not return a valid demo PDF.'));
-  }
-  return pdf;
 }
 export const getBuyerOrders = (page = 1) => buyerRequest(`/orders?page=${encodeURIComponent(page)}`);
 export const createNoteCheckout = (noteId, idempotencyKey, promoCode = '') => buyerRequest(

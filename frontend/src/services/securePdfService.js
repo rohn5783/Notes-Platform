@@ -61,6 +61,7 @@ export async function getOrFetchWatermarkedPdf(noteId, options = {}) {
     const response = await axios.get(endpointUrl, {
       responseType: 'blob', // CRITICAL: Ensures binary data is preserved as raw Blob
       withCredentials: true, // Includes session cookies (JWT) for authentication
+      timeout: 30000,
       headers: {
         Accept: 'application/pdf',
       },
@@ -111,6 +112,9 @@ export async function getOrFetchWatermarkedPdf(noteId, options = {}) {
 
     if (axiosError.code === 'ERR_NETWORK') {
       throw new Error('Network connection failed. Please verify your connection.');
+    }
+    if (axiosError.code === 'ECONNABORTED') {
+      throw new Error('The PDF request timed out. Check your connection and retry.');
     }
 
     throw new Error(axiosError.message || 'Failed to download the watermarked note.');

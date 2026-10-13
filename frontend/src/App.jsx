@@ -47,22 +47,44 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    getPublicConfig()
-      .then((config) => {
-        if (active) {
-          setWhatsappSupportPhone(config.whatsappSupportPhone || "");
-          setGoogleClientId(config.googleClientId || "");
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setWhatsappSupportPhone("");
-          setGoogleClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
-        }
-      });
+    let retryTimer;
+    let retryDelay = 1000;
+    const fallbackGoogleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+
+    async function loadPublicConfig() {
+      try {
+        const config = await getPublicConfig();
+        if (!active) return;
+
+        setWhatsappSupportPhone(config.whatsappSupportPhone || "");
+        const clientId = config.googleClientId || fallbackGoogleClientId;
+        setGoogleClientId(clientId);
+
+        // Keep checking if the API is reachable but its runtime config is still
+        // empty, for example while a backend restart or deployment is underway.
+        if (!clientId) scheduleRetry();
+      } catch {
+        if (!active) return;
+
+        setWhatsappSupportPhone("");
+        // null means "still loading". Do not turn a temporary API/proxy error
+        // into the misleading permanent "client ID not configured" message.
+        setGoogleClientId(fallbackGoogleClientId || null);
+        scheduleRetry();
+      }
+    }
+
+    function scheduleRetry() {
+      if (!active) return;
+      retryTimer = window.setTimeout(loadPublicConfig, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30000);
+    }
+
+    void loadPublicConfig();
 
     return () => {
       active = false;
+      window.clearTimeout(retryTimer);
     };
   }, []);
 

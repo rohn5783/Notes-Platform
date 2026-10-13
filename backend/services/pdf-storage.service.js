@@ -1,7 +1,34 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { v2 as cloudinary } from "cloudinary";
+import cloudinary from "../config/cloudinary.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+
+const remotePdfTimeoutMs = 25_000;
+
+async function fetchRemotePdfBuffer(url, storageName) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), remotePdfTimeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) {
+      throw new Error(`${storageName} PDF fetch failed with status ${response.status}.`);
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.subarray(0, 1024).toString("latin1").indexOf("%PDF-") === -1) {
+      throw new Error(`${storageName} did not return a valid PDF file.`);
+    }
+    return buffer;
+  } catch (error) {
+    if (error.name === "AbortError") {
+      const timeoutError = new Error(`${storageName} PDF fetch timed out.`);
+      timeoutError.code = "PDF_STORAGE_TIMEOUT";
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 /**
  * Fetches the original raw PDF bytes for a given note.
@@ -25,13 +52,28 @@ export async function fetchCloudinaryPdfBuffer(publicId) {
       expires_at: Math.floor(Date.now() / 1000) + 10 * 60,
     },
   );
-  const response = await fetch(downloadUrl);
-  if (!response.ok) throw new Error(`Cloudinary PDF fetch failed with status ${response.status}.`);
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.subarray(0, 1024).toString("latin1").indexOf("%PDF-") === -1) {
-    throw new Error("Cloudinary did not return a valid PDF file.");
+  return fetchRemotePdfBuffer(downloadUrl, "Cloudinary");
+}
+
+export async function fetchDemoPdfBuffer(note) {
+  const localDir = process.env.LOCAL_DEMO_DIR || path.join(process.cwd(), "uploads", "demos");
+  const localFileName = `${note._id.toString()}.pdf`;
+  const sanitizedPath = path.resolve(localDir, path.basename(localFileName));
+
+  try {
+    const fileStat = await fs.stat(sanitizedPath);
+    if (fileStat.isFile()) {
+      return await fs.readFile(sanitizedPath);
+    }
+  } catch {
+    // Local demo file does not exist, proceed to remote sources
   }
-  return buffer;
+
+  if (note.demoCloudinaryPublicId) {
+    return await fetchCloudinaryPdfBuffer(note.demoCloudinaryPublicId);
+  }
+
+  return await createSamplePdf(note);
 }
 
 export async function fetchOriginalPdfBuffer(note) {
@@ -60,13 +102,7 @@ export async function fetchOriginalPdfBuffer(note) {
     // When AWS SDK v3 is available, GetObjectCommand can be invoked here.
     // If a signed S3 URL is stored:
     if (note.s3Url) {
-      const s3Res = await fetch(note.s3Url);
-      if (!s3Res.ok) throw new Error(`S3 PDF fetch failed with status ${s3Res.status}.`);
-      const buffer = Buffer.from(await s3Res.arrayBuffer());
-      if (buffer.subarray(0, 1024).toString("latin1").indexOf("%PDF-") === -1) {
-        throw new Error("S3 did not return a valid PDF file.");
-      }
-      return buffer;
+      return fetchRemotePdfBuffer(note.s3Url, "S3");
     }
   }
 

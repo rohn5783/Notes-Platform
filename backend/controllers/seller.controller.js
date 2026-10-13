@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import mongoose from "mongoose";
-import { v2 as cloudinary } from "cloudinary";
+import cloudinary, { hasCloudinaryConfig } from "../config/cloudinary.js";
 import User from "../model/user.model.js";
 import Note from "../model/note.model.js";
 import Order from "../model/order.model.js";
@@ -12,21 +12,6 @@ import { sendSupportMail } from "../config/mailer.js";
 import { PDFDocument } from "pdf-lib";
 
 const maxNoteSize = 10 * 1024 * 1024;
-const cloudinaryConfig = {
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-  secure: true,
-};
-cloudinary.config(cloudinaryConfig);
-
-function hasCloudinaryConfig() {
-  return Boolean(
-    cloudinaryConfig.cloud_name &&
-      cloudinaryConfig.api_key &&
-      cloudinaryConfig.api_secret,
-  );
-}
 
 const fail = (res, status, message) =>
   res.status(status).json({ success: false, message });

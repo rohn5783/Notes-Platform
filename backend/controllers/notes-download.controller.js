@@ -78,9 +78,11 @@ export async function getOfflineWatermarkedPdf(req, res) {
       originalPdfBuffer = await fetchOriginalPdfBuffer(note);
     } catch (fetchError) {
       console.error(`[OfflineDelivery] Failed to fetch PDF for note ${noteId}:`, fetchError.message);
-      return res.status(502).json({
+      return res.status(fetchError.code === "PDF_STORAGE_TIMEOUT" ? 504 : 502).json({
         success: false,
-        message: "Unable to retrieve the original PDF document from storage.",
+        message: fetchError.code === "PDF_STORAGE_TIMEOUT"
+          ? "The PDF storage took too long to respond. Please retry."
+          : "Unable to retrieve the original PDF document from storage.",
       });
     }
 

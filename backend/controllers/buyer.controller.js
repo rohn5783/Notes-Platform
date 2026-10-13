@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { v2 as cloudinary } from "cloudinary";
+import cloudinary, { hasCloudinaryConfig } from "../config/cloudinary.js";
 import Note from "../model/note.model.js";
 import Order from "../model/order.model.js";
 import Payment from "../model/payment.model.js";
@@ -19,17 +19,6 @@ import {
   verifyRazorpayWebhookSignature,
 } from "../config/razorpay.js";
 
-const cloudinaryConfig = {
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-  secure: true,
-};
-cloudinary.config(cloudinaryConfig);
-
-const hasCloudinaryConfig = () => Boolean(
-  cloudinaryConfig.cloud_name && cloudinaryConfig.api_key && cloudinaryConfig.api_secret,
-);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const razorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
 
