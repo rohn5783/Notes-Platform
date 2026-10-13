@@ -85,21 +85,26 @@ function getConfiguredSellerEmails() {
   const raw = process.env.SELLER_EMAIL ?? "";
   if (!raw.trim()) return [];
 
+  const candidates = [];
+
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed
-        .map((value) => String(value).trim().toLowerCase())
-        .filter(Boolean);
+      candidates.push(...parsed);
+    } else if (typeof parsed === "string") {
+      candidates.push(parsed);
     }
   } catch {
-    // Fall through to comma-delimited parsing below.
+    // Fallback below for comma-delimited strings.
   }
 
-  return raw
-    .replace(/^\[|\]$/g, "")
-    .split(/[\n,]/)
-    .map((value) => value.replace(/^['"]|['"]$/g, "").trim().toLowerCase())
+  if (candidates.length === 0) {
+    candidates.push(raw);
+  }
+
+  return candidates
+    .flatMap((value) => String(value).split(","))
+    .map((value) => value.replace(/^\[|\]|['"]/g, "").trim().toLowerCase())
     .filter(Boolean);
 }
 
