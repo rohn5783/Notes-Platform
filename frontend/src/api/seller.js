@@ -43,6 +43,14 @@ export function uploadSellerNoteFile(noteId, file) {
   });
 }
 
+export function uploadSellerDemoFile(noteId, file) {
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}/demo-file`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: file,
+  });
+}
+
 export function deleteSellerNote(noteId) {
   return sellerRequest(`/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' });
 }

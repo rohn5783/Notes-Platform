@@ -9,6 +9,7 @@ import Payment from "../model/payment.model.js";
 import SupportTicket from "../model/support-ticket.model.js";
 import { deleteCacheKey, PUBLISHED_CATALOG_CACHE_KEY } from "../config/redis.js";
 import { sendSupportMail } from "../config/mailer.js";
+import { PDFDocument } from "pdf-lib";
 
 const maxNoteSize = 10 * 1024 * 1024;
 const cloudinaryConfig = {
@@ -125,7 +126,7 @@ export async function getSellerDashboard(req, res) {
 export async function listNotes(req, res) {
   try {
     const notes = await Note.find({ sellerId: req.userId })
-      .select("title subject description pricePaise promoCode discountPercent fileSize status createdAt updatedAt")
+      .select("title subject description pricePaise promoCode discountPercent fileSize demoFileSize demoPageCount status createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -150,6 +151,70 @@ export async function createNote(req, res) {
   } catch (error) {
     console.error("Seller note creation failed:", error.message);
     return fail(res, 500, "Unable to create the note.");
+  }
+}
+
+export async function uploadNoteDemoFile(req, res) {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return fail(res, 400, "Choose a demo PDF to upload.");
+  if (!mongoose.isValidObjectId(req.params.noteId)) return fail(res, 404, "Note not found.");
+  if (req.body.length > maxNoteSize) return fail(res, 413, "Demo PDFs must be 10 MB or smaller.");
+  if (req.body.subarray(0, 5).toString("ascii") !== "%PDF-") return fail(res, 415, "Only valid PDF files are accepted.");
+  if (!hasCloudinaryConfig()) return fail(res, 503, "Cloudinary storage is not configured on the server.");
+
+  let pageCount;
+  try {
+    const demoPdf = await PDFDocument.load(req.body);
+    pageCount = demoPdf.getPageCount();
+  } catch {
+    return fail(res, 415, "The demo file could not be read as a PDF.");
+  }
+  if (pageCount < 1 || pageCount > 5) return fail(res, 400, "A demo PDF can contain 1 to 5 pages.");
+
+  try {
+    const note = await Note.findOne({ _id: req.params.noteId, sellerId: req.userId, status: "published" })
+      .select("title demoPageCount demoFileSize +demoCloudinaryPublicId +demoCloudinaryAssetId");
+    if (!note) return fail(res, 404, "Published note not found.");
+
+    const publicId = `note-demos/${req.userId}/${crypto.randomUUID()}.pdf`;
+    const uploadResult = await new Promise((resolve, reject) => {
+      const cloudinaryStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: "raw",
+          type: "authenticated",
+          public_id: publicId,
+          overwrite: false,
+          unique_filename: false,
+          use_filename: false,
+        },
+        (error, result) => (error ? reject(error) : resolve(result)),
+      );
+      cloudinaryStream.on("error", reject);
+      Readable.from([req.body]).on("error", reject).pipe(cloudinaryStream);
+    });
+
+    const oldPublicId = note.demoCloudinaryPublicId;
+    note.demoCloudinaryPublicId = uploadResult.public_id;
+    note.demoCloudinaryAssetId = uploadResult.asset_id;
+    note.demoFileSize = req.body.length;
+    note.demoPageCount = pageCount;
+    try {
+      await note.save();
+    } catch (error) {
+      await cloudinary.uploader.destroy(uploadResult.public_id, {
+        resource_type: "raw", type: "authenticated",
+      }).catch(() => {});
+      throw error;
+    }
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    if (oldPublicId) {
+      await cloudinary.uploader.destroy(oldPublicId, {
+        resource_type: "raw", type: "authenticated", invalidate: true,
+      }).catch((error) => console.error("Unable to remove replaced demo PDF:", error.message));
+    }
+    return res.json({ success: true, demoPageCount: pageCount, demoFileSize: note.demoFileSize });
+  } catch (error) {
+    console.error("Seller demo PDF upload failed:", error.message);
+    return fail(res, 500, "Unable to upload the demo PDF.");
   }
 }
 
@@ -248,14 +313,33 @@ export async function deleteNote(req, res) {
     const note = await Note.findOne({
       _id: req.params.noteId,
       sellerId: req.userId,
-    }).select("+cloudinaryPublicId +cloudinaryAssetId");
+    }).select("+cloudinaryPublicId +cloudinaryAssetId +demoCloudinaryPublicId +demoCloudinaryAssetId");
     if (!note) return fail(res, 404, "Note not found.");
 
-    if (await Order.exists({
+    const hasOrders = await Order.exists({
       noteId: note._id,
       status: { $in: ["pending", "completed"] },
-    })) {
-      return fail(res, 409, "This note has an active or completed order and cannot be deleted.");
+    });
+
+    if (hasOrders) {
+      note.status = "archived";
+      note.demoPageCount = 0;
+      const demoPublicId = note.demoCloudinaryPublicId;
+      note.demoCloudinaryPublicId = null;
+      note.demoCloudinaryAssetId = null;
+      note.demoFileSize = null;
+      await note.save();
+      if (demoPublicId && hasCloudinaryConfig()) {
+        await cloudinary.uploader.destroy(demoPublicId, {
+          resource_type: "raw", type: "authenticated", invalidate: true,
+        }).catch((error) => console.error("Unable to remove archived demo PDF:", error.message));
+      }
+      await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+      return res.json({
+        success: true,
+        archived: true,
+        message: "Note removed from the marketplace. Existing buyers keep access to their purchase.",
+      });
     }
 
     if (note.cloudinaryPublicId) {
@@ -271,6 +355,21 @@ export async function deleteNote(req, res) {
       if (result.result !== "ok" && result.result !== "not found") {
         console.error("Cloudinary did not confirm note deletion:", result.result);
         return fail(res, 502, "Unable to remove the note file. Try again.");
+      }
+    }
+
+    if (note.demoCloudinaryPublicId) {
+      if (!hasCloudinaryConfig()) {
+        return fail(res, 503, "Cloudinary storage is not configured on the server.");
+      }
+      const result = await cloudinary.uploader.destroy(note.demoCloudinaryPublicId, {
+        resource_type: "raw",
+        type: "authenticated",
+        invalidate: true,
+      });
+      if (result.result !== "ok" && result.result !== "not found") {
+        console.error("Cloudinary did not confirm demo deletion:", result.result);
+        return fail(res, 502, "Unable to remove the demo file. Try again.");
       }
     }
 

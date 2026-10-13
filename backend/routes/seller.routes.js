@@ -12,6 +12,7 @@ import {
   getSellerDashboard,
   listNotes,
   updateProfile,
+  uploadNoteDemoFile,
   uploadNoteFile,
 } from "../controllers/seller.controller.js";
 
@@ -42,6 +43,12 @@ sellerRouter.put(
   uploadLimiter,
   express.raw({ type: "application/pdf", limit: "10mb" }),
   uploadNoteFile,
+);
+sellerRouter.put(
+  "/notes/:noteId/demo-file",
+  uploadLimiter,
+  express.raw({ type: "application/pdf", limit: "10mb" }),
+  uploadNoteDemoFile,
 );
 sellerRouter.get("/notes/:noteId/file", downloadNoteFile);
 sellerRouter.delete("/notes/:noteId", deleteNote);

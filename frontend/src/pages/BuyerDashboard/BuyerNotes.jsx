@@ -5,8 +5,9 @@ import {
   getBuyerOrders,
   verifyNoteCheckout,
 } from '../../api/buyer';
-import { apiUrl } from '../../api/base';
 import { useAuth } from '../../context/useAuth';
+import PdfViewer from '../../components/PdfViewer/PdfViewer';
+import DemoPdfViewer from '../../components/DemoPdfViewer/DemoPdfViewer';
 
 const formatPrice = (paise) =>
   new Intl.NumberFormat('en-IN', {
@@ -54,6 +55,8 @@ export default function BuyerNotes() {
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('newest');
+  const [readingNote, setReadingNote] = useState(null);
+  const [demoNote, setDemoNote] = useState(null);
   const mountedRef = useRef(true);
   const categories = [...new Set(notes.map((note) => note.subject).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
@@ -373,14 +376,15 @@ export default function BuyerNotes() {
                   </div>
 
                   {alreadyPurchased ? (
-                    <a
+                    <button
                       className="nv-btn-download"
-                      href={apiUrl(`/buyer/notes/${encodeURIComponent(note._id)}/file`)}
-                      title="Download PDF"
+                      type="button"
+                      onClick={() => setReadingNote(note)}
+                      title="Read securely in canvas viewer"
                     >
-                      <span className="material-symbols-outlined">download</span>
-                      Download PDF
-                    </a>
+                      <span className="material-symbols-outlined">menu_book</span>
+                      Read Securely
+                    </button>
                   ) : (
                     <button
                       className="nv-btn-buy"
@@ -406,10 +410,39 @@ export default function BuyerNotes() {
                     </button>
                   )}
                 </div>
+                {note.demoPageCount > 0 && (
+                  <button
+                    type="button"
+                    className="nv-demo-preview-button"
+                    onClick={() => setDemoNote(note)}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">visibility</span>
+                    Preview {note.demoPageCount} pages · Free
+                  </button>
+                )}
               </article>
             );
           })}
         </div>
+      )}
+
+      {readingNote && (
+        <PdfViewer
+          noteId={readingNote._id}
+          noteTitle={readingNote.title}
+          onClose={() => setReadingNote(null)}
+        />
+      )}
+      {demoNote && (
+        <DemoPdfViewer
+          note={demoNote}
+          onClose={() => setDemoNote(null)}
+          onBuy={() => {
+            const noteToBuy = demoNote;
+            setDemoNote(null);
+            void buyNote(noteToBuy);
+          }}
+        />
       )}
     </div>
   );

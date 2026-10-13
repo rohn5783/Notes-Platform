@@ -45,6 +45,11 @@ export async function authUser(req, res, next) {
     req.userId = user._id.toString();
     req.userRole = user.role ?? "buyer";
     req.emailVerified = user.emailVerified === true;
+    req.user = {
+      id: user._id.toString(),
+      email: user.email,
+      role: user.role ?? "buyer",
+    };
     return next();
   } catch (error) {
     console.error("Authentication check failed:", error.message);

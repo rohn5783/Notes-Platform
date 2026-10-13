@@ -1,0 +1,482 @@
+/* ==========================================================================
+   SECURE CANVAS PDF VIEWER STYLES
+   - Anti-Piracy Rules
+   - Dark-mode Aesthetic with Glassmorphism
+   - Canvas Elevation & Responsive Viewport
+   ========================================================================== */
+
+/* Anti-Piracy: Block selection across entire viewer */
+.pdf-viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background-color: #0c111d;
+  color: #f3f4f6;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Header Navigation Bar */
+.pdf-viewer-header {
+  height: 64px;
+  background: rgba(17, 24, 39, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.25rem;
+  z-index: 20;
+  gap: 1rem;
+}
+
+.pdf-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.pdf-title-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pdf-doc-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #f9fafb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 300px;
+}
+
+.pdf-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 2px;
+}
+
+.pdf-secure-badge,
+.pdf-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.pdf-secure-badge {
+  background: rgba(99, 102, 241, 0.15);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.25);
+}
+
+.pdf-offline-badge {
+  background: rgba(16, 185, 129, 0.15);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.pdf-lock-icon {
+  font-size: 13px !important;
+}
+
+/* Pagination Bar (Center) */
+.pdf-pagination-bar {
+  display: flex;
+  align-items: center;
+  background: rgba(31, 41, 55, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 3px 6px;
+  gap: 4px;
+}
+
+.pdf-btn-control {
+  background: transparent;
+  border: none;
+  color: #d1d5db;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.pdf-btn-control:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.pdf-btn-control:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pdf-page-jump-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pdf-page-input {
+  width: 36px;
+  height: 26px;
+  background: #111827;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #ffffff;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.pdf-page-input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 1px #6366f1;
+}
+
+.pdf-total-pages {
+  font-size: 0.85rem;
+  color: #9ca3af;
+  margin-right: 4px;
+}
+
+/* Header Right (Zoom & Actions) */
+.pdf-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  flex: 1;
+}
+
+.pdf-zoom-group {
+  display: flex;
+  align-items: center;
+  background: rgba(31, 41, 55, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 2px 4px;
+}
+
+.pdf-zoom-label {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  cursor: pointer;
+  min-width: 48px;
+}
+
+.pdf-zoom-label:hover {
+  color: #ffffff;
+}
+
+.pdf-btn-icon {
+  background: rgba(31, 41, 55, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #d1d5db;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pdf-btn-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+.pdf-btn-icon:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pdf-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+/* Main Canvas Viewport */
+.pdf-canvas-viewport {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 2rem 1rem 4rem 1rem;
+  background: radial-gradient(circle at 50% 20%, #151c2c 0%, #0c111d 100%);
+  position: relative;
+}
+
+.pdf-document-wrapper {
+  position: relative;
+  display: inline-block;
+  margin: 0 auto;
+}
+
+/* Page canvas shadow & border */
+.pdf-page-canvas-shadow {
+  box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  background-color: #ffffff;
+  overflow: hidden;
+  transition: transform 0.15s ease-out;
+}
+
+.pdf-page-canvas-shadow canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}
+
+/* Anti-tamper Deterrent Overlay:
+   Invisible transparent layer sitting on top of canvas to capture mouse/drag events */
+.pdf-screen-deterrent-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: transparent;
+}
+
+/* Loading Card */
+.pdf-loading-card {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2.5rem;
+  background: rgba(17, 24, 39, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  box-shadow: 0 20px 30px rgba(0, 0, 0, 0.4);
+  max-width: 360px;
+  text-align: center;
+}
+
+.pdf-page-render-status {
+  position: absolute;
+  z-index: 2;
+  top: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 1rem 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(17, 24, 39, 0.85);
+  color: #fff;
+  text-align: center;
+}
+
+.pdf-spinner {
+  width: 44px;
+  height: 44px;
+  border: 3px solid rgba(99, 102, 241, 0.2);
+  border-top-color: #6366f1;
+  border-radius: 50%;
+  animation: pdf-spin 0.8s linear infinite;
+  margin-bottom: 1.25rem;
+}
+
+@keyframes pdf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pdf-loading-msg {
+  font-size: 0.95rem;
+  color: #e5e7eb;
+  font-weight: 500;
+  margin: 0 0 0.75rem 0;
+}
+
+.pdf-progress-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+
+.pdf-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6366f1, #a855f7);
+  transition: width 0.2s ease;
+}
+
+.pdf-loading-sub {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+
+/* Error Card */
+.pdf-error-card {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2.5rem;
+  background: rgba(26, 17, 20, 0.95);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 16px;
+  max-width: 420px;
+  text-align: center;
+}
+
+.pdf-error-icon {
+  font-size: 48px !important;
+  color: #ef4444;
+  margin-bottom: 0.75rem;
+}
+
+.pdf-error-card h3 {
+  margin: 0 0 0.5rem 0;
+  color: #fecaca;
+  font-size: 1.15rem;
+}
+
+.pdf-error-text {
+  font-size: 0.875rem;
+  color: #e5e7eb;
+  line-height: 1.5;
+  margin-bottom: 1.5rem;
+}
+
+.pdf-error-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.pdf-btn-primary {
+  background: #4f46e5;
+  color: #ffffff;
+  border: none;
+  padding: 0.6rem 1.25rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease;
+}
+
+.pdf-btn-primary:hover {
+  background: #4338ca;
+}
+
+.pdf-btn-secondary {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e5e7eb;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 0.6rem 1.25rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.pdf-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* Mobile Footer */
+.pdf-mobile-footer {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 52px;
+  background: rgba(17, 24, 39, 0.95);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+  z-index: 20;
+}
+
+.pdf-mobile-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: #ffffff;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.pdf-mobile-page-indicator {
+  font-size: 0.85rem;
+  color: #d1d5db;
+  font-weight: 600;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 768px) {
+  .pdf-pagination-bar {
+    display: none;
+  }
+
+  .pdf-mobile-footer {
+    display: flex;
+  }
+
+  .pdf-doc-title {
+    max-width: 140px;
+  }
+
+  .pdf-canvas-viewport {
+    padding: 1rem 0.5rem 4.5rem 0.5rem;
+  }
+}
+
+/* ==========================================================================
+   ANTI-PRINT SECURITY DIRECTIVE:
+   Completely wipe the viewer canvas and document if the user tries to print.
+   ========================================================================== */
+@media print {
+  body * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .pdf-viewer-overlay,
+  .pdf-canvas-viewport,
+  canvas {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}

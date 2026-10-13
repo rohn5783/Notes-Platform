@@ -1,4 +1,5 @@
 import { apiUrl } from './base';
+import { getPdfResponseError, isPdfBlob } from '../services/pdfValidation';
 
 const API_BASE = apiUrl('/buyer');
 
@@ -25,6 +26,21 @@ async function buyerRequest(endpoint, options = {}) {
 }
 
 export const getBuyerNotes = () => buyerRequest('/notes');
+export async function getBuyerDemoPreview(noteId) {
+  const response = await fetch(`${API_BASE}/notes/${encodeURIComponent(noteId)}/demo-preview`, {
+    credentials: 'include',
+    headers: { Accept: 'application/pdf' },
+  });
+  if (!response.ok) {
+    const errorBlob = await response.blob();
+    throw new Error(await getPdfResponseError(errorBlob, 'Unable to load the free demo.'));
+  }
+  const pdf = await response.blob();
+  if (!(await isPdfBlob(pdf))) {
+    throw new Error(await getPdfResponseError(pdf, 'The server did not return a valid demo PDF.'));
+  }
+  return pdf;
+}
 export const getBuyerOrders = (page = 1) => buyerRequest(`/orders?page=${encodeURIComponent(page)}`);
 export const createNoteCheckout = (noteId, idempotencyKey, promoCode = '') => buyerRequest(
   `/notes/${encodeURIComponent(noteId)}/checkout`,

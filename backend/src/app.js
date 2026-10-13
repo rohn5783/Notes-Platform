@@ -16,6 +16,7 @@ app.use((req, res, next) => {
 const limiter = createApiRateLimit("global-api", {
   windowMs: 15 * 60 * 1000,
   limit: 100,
+  skip: (req) => req.path === "/api/config/public",
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { success: false, message: "Too many requests. Try again later." },
@@ -37,6 +38,7 @@ import cors from "cors";
 import authRouter from "../routes/auth.routes.js";
 import sellerRouter from "../routes/seller.routes.js";
 import buyerRouter from "../routes/buyer.routes.js";
+import notesRouter from "../routes/notes.routes.js";
 import { razorpayWebhook } from "../controllers/buyer.controller.js";
 
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
@@ -101,6 +103,7 @@ app.get("/api/config/public", (_req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/buyer", buyerRouter);
 app.use("/api/seller", sellerRouter);
+app.use("/api/notes", notesRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "API is running" });

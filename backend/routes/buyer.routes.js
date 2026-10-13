@@ -10,6 +10,8 @@ import {
   verifyNoteCheckout,
   updateBuyerProfile,
 } from "../controllers/buyer.controller.js";
+import { getOfflineWatermarkedPdf } from "../controllers/notes-download.controller.js";
+import { getFreeDemoPreview } from "../controllers/demo.controller.js";
 
 const buyerRouter = Router();
 const supportLimiter = createApiRateLimit("buyer-support", {
@@ -39,10 +41,12 @@ const verifyPaymentLimiter = createApiRateLimit("buyer-payment-verify", {
 
 buyerRouter.use(authUser, requireRole("buyer"), requireVerifiedEmail);
 buyerRouter.get("/notes", getCatalog);
+buyerRouter.get("/notes/:noteId/demo-preview", getFreeDemoPreview);
 buyerRouter.get("/orders", getBuyerOrders);
 buyerRouter.post("/notes/:noteId/checkout", checkoutLimiter, createNoteCheckout);
 buyerRouter.post("/checkout/verify", verifyPaymentLimiter, verifyNoteCheckout);
 buyerRouter.get("/notes/:noteId/file", downloadPurchasedNote);
+buyerRouter.get("/notes/:noteId/offline-download", getOfflineWatermarkedPdf);
 buyerRouter.patch("/profile", updateBuyerProfile);
 buyerRouter.post("/support", supportLimiter, createBuyerSupportTicket);
 

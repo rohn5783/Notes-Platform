@@ -395,13 +395,19 @@ export async function getCatalog(_req, res) {
       status: "published",
       cloudinaryPublicId: { $ne: null },
     })
-      .select("title subject description pricePaise discountPercent fileSize createdAt sellerId")
+      .select("title subject description pricePaise discountPercent fileSize demoPageCount createdAt sellerId +demoCloudinaryPublicId")
       .populate("sellerId", "username displayName")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
 
-    const catalog = { success: true, notes };
+    const catalog = {
+      success: true,
+      notes: notes.map(({ demoCloudinaryPublicId, ...note }) => ({
+        ...note,
+        demoPageCount: demoCloudinaryPublicId ? note.demoPageCount : 0,
+      })),
+    };
     await setCachedJson(
       PUBLISHED_CATALOG_CACHE_KEY,
       catalog,
@@ -477,7 +483,7 @@ export async function downloadPurchasedNote(req, res) {
     });
     if (!purchase) return fail(res, 403, "A completed purchase is required to download this note.");
 
-    const note = await Note.findOne({ _id: req.params.noteId, status: "published" })
+    const note = await Note.findOne({ _id: req.params.noteId, status: { $in: ["published", "archived"] } })
       .select("+cloudinaryPublicId")
       .lean();
     if (!note?.cloudinaryPublicId) return fail(res, 404, "Purchased note file not found.");

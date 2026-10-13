@@ -57,7 +57,7 @@ export default function App() {
       .catch(() => {
         if (active) {
           setWhatsappSupportPhone("");
-          setGoogleClientId("");
+          setGoogleClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
         }
       });
 

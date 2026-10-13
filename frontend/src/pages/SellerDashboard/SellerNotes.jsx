@@ -3,6 +3,7 @@ import {
   createSellerNote,
   deleteSellerNote,
   getSellerNotes,
+  uploadSellerDemoFile,
   uploadSellerNoteFile,
 } from '../../api/seller';
 import { apiUrl } from '../../api/base';
@@ -21,12 +22,15 @@ export default function SellerNotes() {
   const [notes, setNotes] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
+  const [demoFile, setDemoFile] = useState(null);
   const [draftNoteId, setDraftNoteId] = useState('');
+  const [mainFileUploaded, setMainFileUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notesLoading, setNotesLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const fileInputRef = useRef(null);
+  const demoFileInputRef = useRef(null);
 
   const loadNotes = useCallback(async () => {
     const data = await getSellerNotes();
@@ -64,6 +68,20 @@ export default function SellerNotes() {
     setFile(selectedFile);
   }
 
+  function handleDemoFileSelect(selectedFile) {
+    if (!selectedFile) return;
+    if (selectedFile.type !== 'application/pdf' && !selectedFile.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please select a PDF demo document.');
+      return;
+    }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setError('The demo PDF must be 10 MB or smaller.');
+      return;
+    }
+    setError('');
+    setDemoFile(selectedFile);
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
@@ -97,14 +115,24 @@ export default function SellerNotes() {
         });
         noteId = created.note._id;
         setDraftNoteId(noteId);
+        setMainFileUploaded(false);
       }
 
-      await uploadSellerNoteFile(noteId, file);
-      setNotice('Your note is published in the marketplace.');
+      if (!mainFileUploaded) {
+        await uploadSellerNoteFile(noteId, file);
+        setMainFileUploaded(true);
+      }
+      if (demoFile) await uploadSellerDemoFile(noteId, demoFile);
+      setNotice(demoFile
+        ? 'Your full note and free demo are published in the marketplace.'
+        : 'Your note is published in the marketplace.');
       setForm(emptyForm);
       setFile(null);
+      setDemoFile(null);
       setDraftNoteId('');
+      setMainFileUploaded(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (demoFileInputRef.current) demoFileInputRef.current.value = '';
       await loadNotes();
     } catch (requestError) {
       setError(requestError.message);
@@ -115,12 +143,12 @@ export default function SellerNotes() {
   }
 
   async function handleDelete(noteId) {
-    if (!window.confirm('Delete this note?')) return;
+    if (!window.confirm('Remove this note from the marketplace? Buyers who already purchased it will keep access.')) return;
     setError('');
     setNotice('');
     try {
-      await deleteSellerNote(noteId);
-      setNotice('Note deleted.');
+      const result = await deleteSellerNote(noteId);
+      setNotice(result.message || 'Note removed.');
       await loadNotes();
     } catch (requestError) {
       setError(requestError.message);
@@ -240,7 +268,7 @@ export default function SellerNotes() {
             <span className="nv-field-hint">The discount is calculated and checked by the server at checkout.</span>
 
             <div className="nv-form-group">
-              <label htmlFor="note-pdf">Attach PDF</label>
+              <label htmlFor="note-pdf">Full note PDF</label>
               <input
                 ref={fileInputRef}
                 id="note-pdf"
@@ -252,7 +280,23 @@ export default function SellerNotes() {
               <span className="nv-field-hint">
                 {file
                   ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`
-                  : 'PDF only, up to 10 MB.'}
+                  : 'Required · PDF only, up to 10 MB.'}
+              </span>
+            </div>
+
+            <div className="nv-form-group">
+              <label htmlFor="note-demo-pdf">Demo PDF <span className="seller-muted">(optional)</span></label>
+              <input
+                ref={demoFileInputRef}
+                id="note-demo-pdf"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(event) => handleDemoFileSelect(event.target.files?.[0])}
+              />
+              <span className="nv-field-hint">
+                {demoFile
+                  ? `${demoFile.name} · ${(demoFile.size / (1024 * 1024)).toFixed(2)} MB`
+                  : 'Separate sample PDF, 1–5 pages and up to 10 MB. Buyers can preview it free.'}
               </span>
             </div>
 
@@ -260,7 +304,13 @@ export default function SellerNotes() {
               <span className={`material-symbols-outlined${loading ? ' nv-spin' : ''}`}>
                 {loading ? 'progress_activity' : 'publish'}
               </span>
-              <span>{loading ? (draftNoteId ? 'Uploading PDF…' : 'Creating draft…') : draftNoteId ? 'Retry PDF upload' : 'Publish note'}</span>
+              <span>
+                {loading
+                  ? (demoFile ? 'Uploading PDFs…' : draftNoteId ? 'Uploading PDF…' : 'Creating draft…')
+                  : draftNoteId
+                    ? 'Retry upload'
+                    : demoFile ? 'Publish note + free demo' : 'Publish note'}
+              </span>
             </button>
           </form>
         </section>
@@ -357,9 +407,9 @@ export default function SellerNotes() {
                             rel="noopener noreferrer"
                           >Preview PDF</a>
                         )}
-                        <button type="button" className="nv-action-del" onClick={() => handleDelete(note._id)} aria-label={`Delete ${note.title}`}>
+                        {note.status !== 'archived' && <button type="button" className="nv-action-del" onClick={() => handleDelete(note._id)} aria-label={`Remove ${note.title} from marketplace`}>
                           <span className="material-symbols-outlined" aria-hidden="true">delete</span>
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
