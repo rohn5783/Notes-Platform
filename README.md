@@ -201,8 +201,21 @@ All routes are under `/api`. Authentication uses an HTTP-only cookie; buyer and 
 - CORS allows the configured `CLIENT_ORIGIN` with credentials. Set `TRUST_PROXY_HOPS` correctly behind a reverse proxy.
 - Authentication and sensitive endpoints are rate limited. Redis provides shared limits when available.
 - Buyer and seller APIs require a verified email and matching role. Note uploads are seller-scoped; published PDFs are private in Cloudinary.
+- Seller access is determined from the authenticated user's MongoDB `role` field (`buyer` or `seller`). The middleware loads the user by `userId`, sets `req.userRole`, and then `requireRole("seller")` blocks routes that should only be used by the seller account. This keeps authorization on the server and avoids trusting any client-supplied role value.
 - The frontend never supplies the final amount. Note and order prices use integer paise, and Razorpay amount values are compared against the stored order amount.
 - Request logs are JSON and include a request ID, method, path, result, and duration. They omit request bodies, credentials, cookies, and payment secrets. Liveness remains available without MongoDB; readiness reports MongoDB state.
+
+### Current seller-check flow
+
+The current implementation checks seller status as follows:
+
+1. A user is created with a `role` in MongoDB, defaulting to `buyer`.
+2. `authUser` verifies the JWT and fetches the current document from `users`.
+3. The middleware stores `req.userRole = user.role` and `req.user = { role: user.role }`.
+4. Seller routes mount `authUser` and `requireRole("seller")` before the route handlers run.
+5. Only the configured Google email (`SELLER_EMAIL`) can be promoted to `seller`, and a partial unique index prevents a second seller row.
+
+This is the authoritative seller check used by the backend today.
 
 ## Troubleshooting
 

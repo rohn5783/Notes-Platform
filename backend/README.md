@@ -11,6 +11,14 @@ Google sign-in when Google's verified email matches the server-side
 collection has a database-level partial unique index that permits at most one
 seller account, including during concurrent signups.
 
+The actual seller authorization check is server-side and based on the user's
+MongoDB `role` value. In `auth.middleware.js`, the token is verified and the user
+is loaded from the database, then `req.userRole = user.role` is assigned. Seller
+routes are mounted with `authUser` and `requireRole("seller")`, so a user must
+have `role: "seller"` in the database to access `/api/seller/*`. The client can
+never grant seller access by itself because the backend re-checks the database on
+every request.
+
 ## Redis caching and rate limiting
 
 Set `REDIS_URL` in the backend environment (for example,
