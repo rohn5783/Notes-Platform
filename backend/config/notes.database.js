@@ -41,7 +41,13 @@ export default async function connectDB() {
     { emailVerified: { $exists: false } },
     { $set: { emailVerified: true } },
   );
-  // Do not accept traffic unless the unique seller constraint is installed.
+
+  // The older app version created a unique seller index; remove it so the current
+  // multi-seller configuration can be applied without the stale database lock.
+  if (await User.collection.indexExists("single_seller_role")) {
+    await User.collection.dropIndex("single_seller_role");
+  }
+
   await Promise.all(
     [User, Note, Order, Payment, SupportTicket].map((model) => model.createIndexes()),
   );
