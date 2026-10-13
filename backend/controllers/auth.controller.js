@@ -119,16 +119,6 @@ function isConfiguredSellerEmail(email) {
 async function promoteConfiguredSeller(user, email) {
   if (!isConfiguredSellerEmail(email) || user.role === "seller") return;
 
-  const existingSeller = await User.exists({
-    role: "seller",
-    _id: { $ne: user._id },
-  });
-  if (existingSeller) {
-    const error = new Error("A seller account has already been created.");
-    error.code = "SELLER_EXISTS";
-    throw error;
-  }
-
   user.role = "seller";
   await user.save();
 }

@@ -74,16 +74,6 @@ userSchema.index(
   },
 );
 
-// The database enforces the one-seller rule, including concurrent provisioning.
-userSchema.index(
-  { role: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { role: "seller" },
-    name: "single_seller_role",
-  },
-);
-
 userSchema.pre("save", async function () {
   if (this.isModified("password")) {
     this.password = await bcrypt.hash(this.password, 12);
