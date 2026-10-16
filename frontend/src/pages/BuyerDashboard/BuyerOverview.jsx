@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBuyerNotes, getBuyerOrders } from '../../api/buyer';
-import { apiUrl } from '../../api/base';
 
 const formatPrice = (paise = 0) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -95,7 +94,7 @@ export default function BuyerOverview() {
         ) : (
           <div className="seller-table-wrap">
             <table className="seller-table">
-              <thead><tr><th>Order</th><th>Note</th><th>Amount</th><th>Status</th><th>Date</th><th>PDF</th></tr></thead>
+              <thead><tr><th>Order</th><th>Note</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
               <tbody>
                 {orders.map((order) => (
                   <tr key={order._id}>
@@ -104,13 +103,6 @@ export default function BuyerOverview() {
                     <td>{formatPrice(order.amountPaise)}</td>
                     <td><span className={`seller-status ${order.status}`}>{order.status}</span></td>
                     <td>{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}</td>
-                    <td>
-                      {order.status === 'completed' && order.noteId?._id ? (
-                        <a className="nv-action-link" href={apiUrl(`/buyer/notes/${encodeURIComponent(order.noteId._id)}/file`)}>
-                          <span className="material-symbols-outlined" aria-hidden="true">download</span>Download PDF
-                        </a>
-                      ) : <span className="seller-muted">Available after verification</span>}
-                    </td>
                   </tr>
                 ))}
               </tbody>
