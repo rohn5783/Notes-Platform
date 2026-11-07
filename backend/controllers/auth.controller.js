@@ -8,10 +8,9 @@ import { sendMail, sendVerificationMail } from "../config/mailer.js";
 const tokenLifetime = "1d";
 const verificationLifetimeMs = 30 * 60 * 1000;
 const verificationCooldownMs = 60 * 1000;
-const isProduction = process.env.NODE_ENV === "production";
 const cookieOptions = () => ({
   httpOnly: true,
-  secure: isProduction,
+  secure: process.env.NODE_ENV === "production",
   sameSite: "lax",
   path: "/",
 });

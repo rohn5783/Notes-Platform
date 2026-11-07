@@ -1,8 +1,11 @@
 import express from "express";
 import crypto from "node:crypto";
 import mongoose from "mongoose";
+import helmet from "helmet";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 const app = express();
+
+app.use(helmet());
 
 app.use((req, res, next) => {
   const suppliedId = req.get("x-request-id");

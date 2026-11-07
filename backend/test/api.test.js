@@ -111,6 +111,10 @@ async function request(path, { userId, ...options } = {}) {
 test("API root responds with a basic availability message", async () => {
   const response = await request("/");
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "SAMEORIGIN");
+  assert.equal(response.headers.get("x-powered-by"), null);
+  assert.match(response.headers.get("content-security-policy"), /object-src 'none'/);
   assert.deepEqual(await response.json(), { message: "API is running" });
 });
 
