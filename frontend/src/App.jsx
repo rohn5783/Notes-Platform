@@ -15,6 +15,7 @@ import SellerSettings from "./pages/SellerDashboard/SellerSettings";
 import BuyerLayout from "./pages/BuyerDashboard/BuyerLayout";
 import BuyerOverview from "./pages/BuyerDashboard/BuyerOverview";
 import BuyerNotes from "./pages/BuyerDashboard/BuyerNotes";
+import BuyerPurchaseHistory from "./pages/BuyerDashboard/BuyerPurchaseHistory";
 import BuyerSettings from "./pages/BuyerDashboard/BuyerSettings";
 import BuyerSupport from "./pages/BuyerDashboard/BuyerSupport";
 import WhatsAppSupportWidget from "./components/WhatsAppSupportWidget";
@@ -101,6 +102,7 @@ export default function App() {
         >
           <Route index element={<BuyerOverview />} />
           <Route path="buyer/notes" element={<BuyerNotes />} />
+          <Route path="buyer/purchases" element={<BuyerPurchaseHistory />} />
           <Route path="buyer/support" element={<BuyerSupport />} />
           <Route path="buyer/settings" element={<BuyerSettings />} />
         </Route>

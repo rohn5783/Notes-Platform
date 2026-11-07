@@ -3,35 +3,34 @@
    NotesMarket Dark UI Stitch Design System
    ─────────────────────────────────────────────── */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&display=swap');
 
 :root {
-  --font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
 
-  /* Stitch Dark UI Palette (Obsidian & Radiant Amber) */
-  --nv-bg: #131317;
-  --nv-surface: #131317;
-  --nv-surface-low: #1b1b1f;
-  --nv-surface-container: #1f1f23;
-  --nv-surface-high: #2a292e;
-  --nv-surface-highest: #353439;
-  --nv-primary: #ffb693;
-  --nv-primary-container: #ff6b00;
-  --nv-primary-gradient: linear-gradient(135deg, #ff6b00 0%, #ea580c 100%);
-  --nv-secondary: #ffb689;
-  --nv-secondary-container: #df731e;
-  --nv-on-surface: #e4e1e7;
-  --nv-on-surface-variant: #a09fa6;
-  --nv-on-surface-muted: #727179;
-  --nv-border: #2a292e;
-  --nv-border-subtle: #202025;
-  --nv-outline: #5a4136;
-  --nv-card-glow: 0 10px 30px -10px rgba(255, 107, 0, 0.18);
+  --nv-bg: #071c17;
+  --nv-surface: #071c17;
+  --nv-surface-low: #0b241d;
+  --nv-surface-container: #102b23;
+  --nv-surface-high: #17382c;
+  --nv-surface-highest: #1d4234;
+  --nv-primary: #ff8b4c;
+  --nv-primary-container: #ff702e;
+  --nv-primary-gradient: linear-gradient(135deg, #ff8b4c 0%, #ff702e 100%);
+  --nv-secondary: #ff8b4c;
+  --nv-secondary-container: #d95620;
+  --nv-on-surface: #f7f4ec;
+  --nv-on-surface-variant: #b9c2b9;
+  --nv-on-surface-muted: #89968e;
+  --nv-border: #233d32;
+  --nv-border-subtle: #1a3329;
+  --nv-outline: #536a59;
+  --nv-card-glow: 0 14px 36px -18px rgba(255, 112, 46, 0.24);
   --nv-success: #34d399;
   --nv-error: #f87171;
-  --nv-amber: #fbbf24;
+  --nv-amber: #ffb37f;
 }
 
 *,

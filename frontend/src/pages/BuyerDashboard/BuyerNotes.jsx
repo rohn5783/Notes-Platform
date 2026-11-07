@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   createNoteCheckout,
   getBuyerNotes,
@@ -41,6 +42,7 @@ function loadRazorpayCheckout() {
 
 export default function BuyerNotes() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [notes, setNotes] = useState([]);
   const [purchasedNoteIds, setPurchasedNoteIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
@@ -49,13 +51,14 @@ export default function BuyerNotes() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
-  const [searchQuery, setSearchQuery] = useState('');
+  const searchQuery = searchParams.get('search') || '';
   const [sortBy, setSortBy] = useState('newest');
   const [readingNote, setReadingNote] = useState(null);
   const [demoNote, setDemoNote] = useState(null);
   const mountedRef = useRef(true);
   const categories = [...new Set(notes.map((note) => note.subject).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
+  const libraryOnly = searchParams.get('view') === 'library';
 
   useEffect(() => {
     let active = true;
@@ -81,6 +84,15 @@ export default function BuyerNotes() {
       active = false;
     };
   }, []);
+
+  function updateSearchQuery(value) {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('search', value);
+      else next.delete('search');
+      return next;
+    }, { replace: true });
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -142,7 +154,7 @@ export default function BuyerNotes() {
           name: user?.displayName || user?.username || '',
           email: user?.email || '',
         },
-        theme: { color: '#2563eb' },
+        theme: { color: '#FF702E' },
         handler: async (paymentResponse) => {
           setCheckoutBusyNoteId(note._id);
           try {
@@ -184,14 +196,16 @@ export default function BuyerNotes() {
   // Filter and Sort
   const filteredAndSortedNotes = notes
     .filter((note) => {
-      const matchesCategory =
-        selectedCategory === 'All Categories' || note.subject === selectedCategory;
+      const matchesCategory = libraryOnly
+        || selectedCategory === 'All Categories'
+        || note.subject === selectedCategory;
+      const matchesLibrary = !libraryOnly || purchasedNoteIds.has(note._id);
       const matchesSearch =
         !searchQuery ||
         note.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         note.subject?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         note.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesSearch;
+      return matchesCategory && matchesSearch && matchesLibrary;
     })
     .sort((a, b) => {
       if (sortBy === 'price-low') return a.pricePaise - b.pricePaise;
@@ -206,9 +220,11 @@ export default function BuyerNotes() {
       <div className="seller-page-heading nv-dash-header">
         <div>
           <span className="nv-eyebrow">ACADEMIC REPOSITORY</span>
-          <h1 className="nv-page-title">Categories & Browse Library</h1>
+          <h1 className="nv-page-title">{libraryOnly ? 'Your learning library' : 'Explore the marketplace'}</h1>
           <p className="seller-muted">
-            Browse study notes published by creators on Notes Platform.
+            {libraryOnly
+              ? 'Your purchased notes, ready to continue learning.'
+              : 'Thoughtful study material from learners who build.'}
           </p>
         </div>
       </div>
@@ -227,7 +243,7 @@ export default function BuyerNotes() {
       </div>
 
       {/* Category Pills Slider */}
-      <div className="nv-category-chips-bar">
+      {!libraryOnly && <div className="nv-category-chips-bar">
         {['All Categories', ...categories].map((cat) => (
           <button
             key={cat}
@@ -238,7 +254,7 @@ export default function BuyerNotes() {
             {cat}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Filter, Search & Sort Bar */}
       <div className="nv-toolbar">
@@ -246,15 +262,15 @@ export default function BuyerNotes() {
           <span className="material-symbols-outlined">search</span>
           <input
             type="text"
-            placeholder="Search by topic, university, keywords..."
+            placeholder={libraryOnly ? 'Search your library…' : 'Search by topic, subject, keywords…'}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => updateSearchQuery(e.target.value)}
           />
           {searchQuery && (
             <button
               type="button"
               className="nv-search-clear"
-              onClick={() => setSearchQuery('')}
+              onClick={() => updateSearchQuery('')}
             >
               <span className="material-symbols-outlined">close</span>
             </button>
@@ -296,8 +312,10 @@ export default function BuyerNotes() {
           </span>
           <p>
             {notes.length === 0
-              ? 'No notes published in the library yet.'
-              : 'No notes match your category or search criteria.'}
+              ? libraryOnly ? 'Your purchased notes will appear here.' : 'No notes published in the library yet.'
+              : libraryOnly
+                ? 'No purchased notes match this search.'
+                : 'No notes match your category or search criteria.'}
           </p>
           {(selectedCategory !== 'All Categories' || searchQuery) && (
             <button
@@ -305,7 +323,7 @@ export default function BuyerNotes() {
               className="nv-btn-sm"
               onClick={() => {
                 setSelectedCategory('All Categories');
-                setSearchQuery('');
+                updateSearchQuery('');
               }}
             >
               Clear All Filters

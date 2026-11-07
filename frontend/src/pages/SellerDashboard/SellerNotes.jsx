@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   createSellerNote,
   deleteSellerNote,
@@ -23,6 +24,8 @@ const emptyForm = {
 };
 
 export default function SellerNotes() {
+  const [searchParams] = useSearchParams();
+  const searchQuery = (searchParams.get('search') || '').trim().toLowerCase();
   const [notes, setNotes] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
@@ -279,6 +282,11 @@ export default function SellerNotes() {
   }
 
   const publishedNotes = notes.filter((note) => note.status === 'published');
+  const visibleNotes = notes.filter((note) =>
+    [note.title, note.subject, note.description].some((value) =>
+      value?.toLowerCase().includes(searchQuery),
+    ),
+  );
   const previewPricePaise = parseInrToPaise(form.price);
   const discountPercent = Number(form.discountPercent);
   const discountedPricePaise = previewPricePaise === null || !Number.isInteger(discountPercent)
@@ -569,7 +577,11 @@ export default function SellerNotes() {
                 <tr><th>Title</th><th>Price</th><th>Promo</th><th>Status</th><th>Published</th><th>Actions</th></tr>
               </thead>
               <tbody>
-                {notes.map((note) => (
+                {visibleNotes.length === 0 ? (
+                  <tr><td colSpan="6" className="seller-muted">
+                    {searchQuery ? 'No notes match this search.' : 'No notes yet.'}
+                  </td></tr>
+                ) : visibleNotes.map((note) => (
                   <tr key={note._id}>
                     <td className="nv-note-cell"><strong>{note.title}</strong><small className="seller-muted">{note.subject}</small></td>
                     <td className="nv-price-cell">{money(note.pricePaise)}</td>

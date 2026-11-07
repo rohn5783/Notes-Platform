@@ -151,6 +151,18 @@ test("buyer and seller routes reject requests without a session", async () => {
   assert.equal(sellerResponse.status, 401);
 });
 
+test("buyer orders reject unsupported status filters before querying purchases", async () => {
+  const response = await request("/api/buyer/orders?status=unknown", {
+    userId: "64c000000000000000000001",
+  });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), {
+    success: false,
+    message: "Invalid order status filter.",
+  });
+});
+
 test("revoked sessions are rejected using the user's current token version", async () => {
   const response = await request("/api/buyer/notes", {
     userId: "64c000000000000000000001",

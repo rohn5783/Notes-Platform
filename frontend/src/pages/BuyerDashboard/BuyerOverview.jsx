@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBuyerNotes, getBuyerOrders } from '../../api/buyer';
+import BookCover from '../../components/BookCover';
 
 const formatPrice = (paise = 0) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -9,26 +10,19 @@ const formatPrice = (paise = 0) => new Intl.NumberFormat('en-IN', {
 
 export default function BuyerOverview() {
   const [notes, setNotes] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [orderSummary, setOrderSummary] = useState({ completedCount: 0, totalPaidPaise: 0, orderCount: 0 });
   const [selectedSubject, setSelectedSubject] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [ordersPage, setOrdersPage] = useState(1);
-  const [ordersPagination, setOrdersPagination] = useState(null);
   const [purchasedNoteIds, setPurchasedNoteIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    Promise.all([getBuyerNotes(), getBuyerOrders(ordersPage)])
-      .then(([catalog, purchaseData]) => {
+    Promise.all([getBuyerNotes(), getBuyerOrders()])
+      .then(([catalog, purchases]) => {
         if (!active) return;
         setNotes(catalog.notes || []);
-        setOrders(purchaseData.orders || []);
-        setOrderSummary(purchaseData.summary || { completedCount: 0, totalPaidPaise: 0, orderCount: 0 });
-        setOrdersPagination(purchaseData.pagination || null);
-        setPurchasedNoteIds(purchaseData.purchasedNoteIds || []);
+        setPurchasedNoteIds(purchases.purchasedNoteIds || []);
       })
       .catch((requestError) => {
         if (active) setError(requestError.message);
@@ -37,7 +31,7 @@ export default function BuyerOverview() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [ordersPage]);
+  }, []);
 
   const subjects = useMemo(
     () => [...new Set(notes.map((note) => note.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -54,68 +48,52 @@ export default function BuyerOverview() {
 
   return (
     <div className="seller-page nv-discover-page">
-      <section className="nv-hero-banner">
-        <div className="nv-hero-glow" aria-hidden="true" />
+      <section className="nv-hero-banner editorial-hero">
         <div className="nv-hero-content">
-          <span className="nv-eyebrow">BUYER DASHBOARD</span>
-          <h1 className="nv-hero-headline">Find notes for your next study session</h1>
-          <p className="nv-hero-subhead">Browse published notes from creators and access your purchases from one place.</p>
-          <Link to="/buyer/notes" className="nv-btn-primary">View all notes</Link>
+          <span className="nv-eyebrow">A MARKETPLACE FOR CURIOUS MINDS</span>
+          <h1 className="nv-hero-headline">
+            Knowledge<br />
+            worth <span>sharing.</span>
+          </h1>
+          <p className="nv-hero-subhead">
+            Discover quality study material from learners who build. Find your next breakthrough, one page at a time.
+          </p>
+          <div className="editorial-hero-actions">
+            <Link to="/buyer/notes" className="nv-btn-primary">
+              Explore marketplace
+              <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+            </Link>
+            <Link to="/buyer/notes?view=library" className="editorial-secondary-link">
+              My library
+            </Link>
+          </div>
+          <div className="editorial-hero-note">
+            <span className="material-symbols-outlined" aria-hidden="true">menu_book</span>
+            <span>Notes made better, together.</span>
+          </div>
         </div>
-      </section>
-
-      <section className="nv-metrics-grid buyer-overview-metrics" aria-label="Your account activity">
-        <article className="nv-metric-card">
-          <span className="nv-metric-label">Published notes available</span>
-          <strong className="nv-metric-val">{loading ? '—' : notes.length}</strong>
-        </article>
-        <article className="nv-metric-card">
-          <span className="nv-metric-label">Your completed purchases</span>
-          <strong className="nv-metric-val">{loading ? '—' : orderSummary.completedCount}</strong>
-        </article>
-        <article className="nv-metric-card">
-          <span className="nv-metric-label">Total paid</span>
-          <strong className="nv-metric-val">{loading ? '—' : formatPrice(orderSummary.totalPaidPaise)}</strong>
-        </article>
-      </section>
-
-      <section className="seller-section buyer-payment-history">
-        <div className="seller-section-heading">
-          <div>
-            <h2>Payment &amp; purchase history</h2>
-            <p className="seller-muted">Your order status and downloads are tied to server-verified purchases.</p>
-          </div>
-          <span>{loading ? '—' : orderSummary.orderCount}</span>
+        <div className="editorial-hero-art" aria-label="Featured study material">
+          {notes[0] ? (
+            <article className="editorial-featured-book">
+              <BookCover
+                src={notes[0].coverImageUrl}
+                title={notes[0].title}
+                subject={notes[0].subject}
+                fileSize={notes[0].fileSize}
+              />
+              <div>
+                <span>FEATURED NOTE</span>
+                <strong>{notes[0].title}</strong>
+                <small>{notes[0].subject}</small>
+              </div>
+            </article>
+          ) : (
+            <div className="editorial-hero-empty" aria-hidden="true">
+              <span className="material-symbols-outlined">auto_stories</span>
+              <span>{loading ? 'Opening the library…' : 'A new chapter starts here.'}</span>
+            </div>
+          )}
         </div>
-        {loading ? (
-          <div className="seller-empty-state">Loading your orders…</div>
-        ) : orders.length === 0 ? (
-          <div className="seller-empty-state">Your purchases will appear here after checkout.</div>
-        ) : (
-          <div className="seller-table-wrap">
-            <table className="seller-table">
-              <thead><tr><th>Order</th><th>Note</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
-              <tbody>
-                {orders.map((order) => (
-                  <tr key={order._id}>
-                    <td>#{String(order._id).slice(-8).toUpperCase()}</td>
-                    <td>{order.noteId?.title || 'Note unavailable'}</td>
-                    <td>{formatPrice(order.amountPaise)}</td>
-                    <td><span className={`seller-status ${order.status}`}>{order.status}</span></td>
-                    <td>{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {!loading && ordersPagination?.totalPages > 1 && (
-          <div className="seller-pagination" aria-label="Purchase history pages">
-            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setOrdersPage((current) => Math.max(1, current - 1)); }} disabled={ordersPage <= 1}>Previous</button>
-            <span>Page {ordersPagination.page} of {ordersPagination.totalPages}</span>
-            <button type="button" className="seller-secondary-link" onClick={() => { setLoading(true); setOrdersPage((current) => Math.min(ordersPagination.totalPages, current + 1)); }} disabled={ordersPage >= ordersPagination.totalPages}>Next</button>
-          </div>
-        )}
       </section>
 
       <section className="nv-catalog-section">
@@ -154,9 +132,15 @@ export default function BuyerOverview() {
               const purchased = purchasedNotes.has(note._id);
               return (
                 <article className="nv-note-card" key={note._id}>
+                  <BookCover
+                    src={note.coverImageUrl}
+                    title={note.title}
+                    subject={note.subject}
+                    fileSize={note.fileSize}
+                    className="nv-note-card-cover"
+                  />
                   <div className="nv-note-card-header">
                     <span className="nv-badge-cat">{note.subject || 'Notes'}</span>
-                    <span className="nv-badge-file">PDF</span>
                   </div>
                   <h3 className="nv-note-card-title">{note.title}</h3>
                   <p className="nv-note-card-desc">{note.description || 'No description provided.'}</p>

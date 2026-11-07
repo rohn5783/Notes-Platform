@@ -46,14 +46,17 @@ export async function getBuyerDemoPreview(noteId) {
     return pdf;
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new Error('The demo PDF request timed out. Check your connection and retry.');
+      throw new Error('The demo PDF request timed out. Check your connection and retry.', { cause: error });
     }
     throw error;
   } finally {
     window.clearTimeout(timeout);
   }
 }
-export const getBuyerOrders = (page = 1) => buyerRequest(`/orders?page=${encodeURIComponent(page)}`);
+export const getBuyerOrders = (page = 1, status = 'all') => {
+  const params = new URLSearchParams({ page: String(page), status });
+  return buyerRequest(`/orders?${params.toString()}`);
+};
 export const createNoteCheckout = (noteId, idempotencyKey, promoCode = '') => buyerRequest(
   `/notes/${encodeURIComponent(noteId)}/checkout`,
   {

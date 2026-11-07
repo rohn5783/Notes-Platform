@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import useTheme from '../../hooks/useTheme';
+import DashboardTopbar from '../../components/DashboardTopbar';
 import './SellerDashboard.css';
 
 const navigation = [
-  { to: '/seller', label: 'Creator Dashboard', end: true, icon: 'analytics' },
-  { to: '/seller/notes', label: 'Upload & Sell Notes', icon: 'cloud_upload' },
+  { to: '/seller', label: 'Home', end: true, icon: 'home' },
+  { to: '/seller/notes', label: 'My Notes & Uploads', icon: 'cloud_upload' },
   { to: '/seller/orders', label: 'Sales & Orders', icon: 'shopping_cart' },
   { to: '/seller/payments', label: 'Payments & Payouts', icon: 'payments' },
-  { to: '/seller/settings', label: 'Settings & Support', icon: 'settings' },
+  { to: '/seller/settings', label: 'Profile & Settings', icon: 'person' },
 ];
 
 export default function SellerLayout() {
@@ -35,7 +36,11 @@ export default function SellerLayout() {
         <div className="seller-brand-wrap">
           <NavLink to="/seller" className="seller-brand" aria-label="Notes Platform seller dashboard">
             <span className="seller-brand-mark" aria-hidden="true">
-              <span className="material-symbols-outlined" style={{ fontSize: 20 }}>auto_stories</span>
+              <img
+                className="seller-brand-logo"
+                src="/Notes%20Platform_%20Sleek%20Purple%20Notebook%20Logo.png"
+                alt=""
+              />
             </span>
             <div className="seller-brand-text">
               <span className="seller-brand-title">Notes Platform</span>
@@ -73,15 +78,14 @@ export default function SellerLayout() {
             </nav>
           </div>
 
-          <div className="seller-nav-section">
-            <p className="seller-nav-label">EXPLORE</p>
-            <nav className="seller-nav">
-              <NavLink to="/" className="seller-nav-link" onClick={() => setMobileMenuOpen(false)}>
-                <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">explore</span>
-                <span className="seller-nav-text">Discover Library</span>
-              </NavLink>
-            </nav>
-          </div>
+          <section className="editorial-sidebar-feature" aria-label="Creator tools">
+            <span className="material-symbols-outlined" aria-hidden="true">workspace_premium</span>
+            <p>Your knowledge has value</p>
+            <span>Share your expertise with a community ready to learn.</span>
+            <NavLink to="/seller/notes" onClick={() => setMobileMenuOpen(false)}>
+              Upload notes <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+            </NavLink>
+          </section>
         </div>
 
         <div className="seller-sidebar-footer">
@@ -96,35 +100,7 @@ export default function SellerLayout() {
       </aside>
 
       <div className="seller-main-column">
-        <header className="seller-topbar">
-          <div className="seller-topbar-context">
-            <span className="seller-topbar-greeting">Seller workspace</span>
-            <strong>{displayName}</strong>
-          </div>
-
-          <div className="seller-topbar-actions">
-            <button
-              type="button"
-              className="seller-quiet-button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}
-            >
-              <span className="material-symbols-outlined">
-                {darkMode ? 'light_mode' : 'dark_mode'}
-              </span>
-              <span>{darkMode ? 'Light' : 'Dark'}</span>
-            </button>
-            <button
-              type="button"
-              className="seller-quiet-button seller-logout-btn"
-              onClick={handleLogout}
-              title="Sign out"
-            >
-              <span className="material-symbols-outlined">logout</span>
-              <span>Sign out</span>
-            </button>
-          </div>
-        </header>
+        <DashboardTopbar user={user} role="seller" darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout} />
 
         <main className="seller-content">
           <Outlet />

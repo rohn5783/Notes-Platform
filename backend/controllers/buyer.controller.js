@@ -445,17 +445,26 @@ export async function getCatalog(_req, res) {
 
 export async function getBuyerOrders(req, res) {
   try {
+    const requestedStatus = req.query.status === undefined ? "all" : req.query.status;
+    const allowedStatuses = ["all", "pending", "completed", "cancelled"];
+    if (!allowedStatuses.includes(requestedStatus)) {
+      return fail(res, 400, "Invalid order status filter.");
+    }
     await reconcilePendingOrders(req.userId);
 
     const requestedPage = Number.parseInt(req.query.page, 10) || 1;
     const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
+    const orderFilter = {
+      buyerId: req.userId,
+      ...(requestedStatus === "all" ? {} : { status: requestedStatus }),
+    };
     const pageSize = 100;
     const [orders, summary, totalCount, completedNoteIds] = await Promise.all([
-      Order.find({ buyerId: req.userId })
+      Order.find(orderFilter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * pageSize)
         .limit(pageSize)
-        .populate("noteId", "title subject")
+        .populate("noteId", "title subject coverImageUrl")
         .populate("sellerId", "username displayName")
         .lean(),
       Order.aggregate([
@@ -471,7 +480,7 @@ export async function getBuyerOrders(req, res) {
           },
         },
       ]),
-      Order.countDocuments({ buyerId: req.userId }),
+      Order.countDocuments(orderFilter),
       Order.distinct("noteId", { buyerId: req.userId, status: "completed" }),
     ]);
     return res.json({

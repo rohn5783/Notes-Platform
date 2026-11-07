@@ -1,20 +1,24 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import useTheme from '../../hooks/useTheme';
+import DashboardTopbar from '../../components/DashboardTopbar';
 import '../SellerDashboard/SellerDashboard.css';
 import './BuyerDashboard.css';
 
 const navigation = [
-  { to: '/', label: 'Discover Notes', end: true, icon: 'explore' },
-  { to: '/buyer/notes', label: 'Categories & Browse', icon: 'grid_view' },
-  { to: '/buyer/support', label: 'Support & Help', icon: 'support_agent' },
-  { to: '/buyer/settings', label: 'Account Settings', icon: 'settings' },
+  { to: '/', label: 'Home', end: true, icon: 'home' },
+  { to: '/buyer/notes', label: 'Marketplace', icon: 'auto_stories', excludeLibrary: true },
+  { to: '/buyer/notes?view=library', label: 'My Library', icon: 'bookmark' },
+  { to: '/buyer/purchases', label: 'Payment & Purchase History', icon: 'receipt_long' },
+  { to: '/buyer/settings', label: 'Profile & Settings', icon: 'person' },
+  { to: '/buyer/support', label: 'Help & Support', icon: 'support_agent' },
 ];
 
 export default function BuyerLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [darkMode, toggleTheme] = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -36,7 +40,11 @@ export default function BuyerLayout() {
         <div className="seller-brand-wrap">
           <NavLink to="/" className="seller-brand" aria-label="Notes Platform">
             <span className="seller-brand-mark" aria-hidden="true">
-              <span className="material-symbols-outlined" style={{ fontSize: 20 }}>auto_stories</span>
+              <img
+                className="seller-brand-logo"
+                src="/Notes%20Platform_%20Sleek%20Purple%20Notebook%20Logo.png"
+                alt=""
+              />
             </span>
             <div className="seller-brand-text">
               <span className="seller-brand-title">Notes Platform</span>
@@ -57,15 +65,22 @@ export default function BuyerLayout() {
 
         <div id="buyer-mobile-navigation" className={`seller-nav-content${mobileMenuOpen ? ' open' : ''}`}>
           <div className="seller-nav-section">
-            <p className="seller-nav-label">EXPLORE &amp; STUDY</p>
+            <p className="seller-nav-label">YOUR LEARNING SPACE</p>
             <nav className="seller-nav" aria-label="Scholar navigation">
-              {navigation.map(({ to, label, end, icon }) => (
+              {navigation.map(({ to, label, end, icon, excludeLibrary }) => (
                 <NavLink
                   key={to}
                   to={to}
                   end={end}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={({ isActive }) => `seller-nav-link${isActive ? ' active' : ''}`}
+                  className={({ isActive }) => {
+                    const libraryIsActive = location.pathname === '/buyer/notes'
+                      && new URLSearchParams(location.search).get('view') === 'library';
+                    const active = to.includes('view=library')
+                      ? libraryIsActive
+                      : isActive && !(excludeLibrary && libraryIsActive);
+                    return `seller-nav-link${active ? ' active' : ''}`;
+                  }}
                 >
                   <span className="material-symbols-outlined seller-nav-icon" aria-hidden="true">{icon}</span>
                   <span className="seller-nav-text">{label}</span>
@@ -87,6 +102,15 @@ export default function BuyerLayout() {
           )}
         </div>
 
+        <section className="editorial-sidebar-feature" aria-label="Discover learning materials">
+          <span className="material-symbols-outlined" aria-hidden="true">workspace_premium</span>
+          <p>Build a richer library</p>
+          <span>Quality study notes, made by learners who know the journey.</span>
+          <NavLink to="/buyer/notes" onClick={() => setMobileMenuOpen(false)}>
+            Explore notes <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          </NavLink>
+        </section>
+
         <div className="seller-sidebar-footer">
           <div className="seller-avatar" aria-hidden="true">
             {name.slice(0, 1).toUpperCase()}
@@ -99,35 +123,7 @@ export default function BuyerLayout() {
       </aside>
 
       <div className="seller-main-column">
-        <header className="seller-topbar">
-          <div className="seller-topbar-context">
-            <span className="seller-topbar-greeting">Study space</span>
-            <strong>{name}</strong>
-          </div>
-
-          <div className="seller-topbar-actions">
-            <button
-              type="button"
-              className="seller-quiet-button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}
-            >
-              <span className="material-symbols-outlined">
-                {darkMode ? 'light_mode' : 'dark_mode'}
-              </span>
-              <span>{darkMode ? 'Light' : 'Dark'}</span>
-            </button>
-            <button
-              type="button"
-              className="seller-quiet-button seller-logout-btn"
-              onClick={handleLogout}
-              title="Sign out"
-            >
-              <span className="material-symbols-outlined">logout</span>
-              <span>Sign out</span>
-            </button>
-          </div>
-        </header>
+        <DashboardTopbar user={user} role="buyer" darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout} />
 
         <main className="seller-content">
           <Outlet />
