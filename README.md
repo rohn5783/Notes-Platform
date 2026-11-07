@@ -137,7 +137,7 @@ Failed uploads leave their seller-owned note as a draft so the seller can retry 
 
 ### Razorpay test mode
 
-Use Razorpay test credentials first. Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` on the backend. Set a webhook URL ending in `/api/webhooks/razorpay` and subscribe to `payment.captured` and `payment.failed`; subscribe to `payment.authorized` when using manual capture. Order amount comes from the stored note price, represented in integer INR paise. The API grants a paid purchase only after Razorpay reports a captured payment. No real payment credentials are needed for the automated test suite.
+Use Razorpay test credentials first. Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` on the backend. Set a webhook URL ending in `/api/webhooks/razorpay` and subscribe to `payment.captured`, `order.paid`, and `payment.failed`; subscribe to `payment.authorized` when using manual capture. Order amount comes from the stored note price, represented in integer INR paise. The API grants a paid purchase only after Razorpay reports a captured payment. Fetching buyer orders also reconciles pending checkouts from the last 48 hours against Razorpay, so webhook delivery and the frontend verification callback are not the only recovery paths. The current checkout contract creates one note per order. No real payment credentials are needed for the automated test suite.
 
 ## Commands
 

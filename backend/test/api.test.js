@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import jwt from "jsonwebtoken";
+import Razorpay from "razorpay";
 import { createVerificationToken } from "../controllers/auth.controller.js";
 import { verifyRazorpayCheckoutSignature, verifyRazorpayWebhookSignature } from "../config/razorpay.js";
 
@@ -19,7 +20,12 @@ process.env.CLOUDINARY_CLOUD_NAME = "test-cloud";
 process.env.CLOUDINARY_API_KEY = "test-key";
 process.env.CLOUDINARY_API_SECRET = "test-secret";
 
-const { recordCapturedPayment, recordFailedPayment } = await import("../controllers/buyer.controller.js");
+const {
+  fulfillOrder,
+  reconcilePendingOrders,
+  recordCapturedPayment,
+  recordFailedPayment,
+} = await import("../controllers/buyer.controller.js");
 const { default: app } = await import("../src/app.js");
 const { default: User } = await import("../model/user.model.js");
 const { default: Note } = await import("../model/note.model.js");
@@ -522,6 +528,61 @@ test("payment verification rejects malformed provider identifiers", async () => 
   assert.equal(response.status, 400);
 });
 
+test("payment verification preserves its successful response for a single-note order", async () => {
+  const originalOrderFindOne = Order.findOne;
+  const originalOrderUpdateOne = Order.updateOne;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const originalAddResources = Razorpay.prototype.addResources;
+  const order = {
+    _id: "local-single-note-order", noteId: "note-1", sellerId: "seller-1",
+    buyerId: "buyer-1", razorpayOrderId: "order_singlenote",
+    amountPaise: 1234, status: "pending",
+  };
+  const providerPayment = {
+    id: "pay_singlenote", order_id: "order_singlenote", amount: 1234,
+    currency: "INR", status: "captured", method: "card",
+  };
+  Order.findOne = () => ({
+    select: () => ({
+      lean: async () => order,
+      then: (resolve, reject) => Promise.resolve(order).then(resolve, reject),
+    }),
+  });
+  Order.updateOne = async (_filter, update) => {
+    order.status = update.$set.status;
+    return { modifiedCount: 1 };
+  };
+  Payment.findOneAndUpdate = async (_filter, update) => update.$set;
+  Razorpay.prototype.addResources = function () {
+    this.payments = { fetch: async () => providerPayment };
+    this.orders = {};
+  };
+  try {
+    const signature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(`${providerPayment.order_id}|${providerPayment.id}`)
+      .digest("hex");
+    const response = await request("/api/buyer/checkout/verify", {
+      method: "POST",
+      userId: "64c000000000000000000001",
+      body: JSON.stringify({
+        razorpayOrderId: providerPayment.order_id,
+        razorpayPaymentId: providerPayment.id,
+        razorpaySignature: signature,
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      success: true, status: "completed", orderId: order._id,
+    });
+    assert.equal(order.status, "completed");
+  } finally {
+    Order.findOne = originalOrderFindOne;
+    Order.updateOne = originalOrderUpdateOne;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
+    Razorpay.prototype.addResources = originalAddResources;
+  }
+});
+
 test("Razorpay webhooks reject invalid signatures", async () => {
   const response = await request("/api/webhooks/razorpay", {
     method: "POST",
@@ -551,6 +612,51 @@ test("Razorpay webhook validates the exact raw body signature", async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { success: true });
+});
+
+test("order.paid webhook fulfills its captured payment", async () => {
+  const originalOrderFindOne = Order.findOne;
+  const originalOrderUpdateOne = Order.updateOne;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const order = {
+    _id: "local-order-paid", sellerId: "seller-1", buyerId: "buyer-1",
+    amountPaise: 1234, status: "pending",
+  };
+  Order.findOne = () => ({ select: async () => order });
+  Order.updateOne = async (_filter, update) => {
+    order.status = update.$set.status;
+    return { modifiedCount: 1 };
+  };
+  Payment.findOneAndUpdate = async (_filter, update) => update.$set;
+  try {
+    const body = JSON.stringify({
+      event: "order.paid",
+      payload: {
+        order: { entity: { id: "order_paid" } },
+        payment: {
+          entity: {
+            id: "pay_paid", order_id: "order_paid", amount: 1234,
+            currency: "INR", status: "captured", method: "card",
+          },
+        },
+      },
+    });
+    const signature = createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+      .update(body)
+      .digest("hex");
+    const response = await request("/api/webhooks/razorpay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-razorpay-signature": signature },
+      body,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true });
+    assert.equal(order.status, "completed");
+  } finally {
+    Order.findOne = originalOrderFindOne;
+    Order.updateOne = originalOrderUpdateOne;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
+  }
 });
 
 test("payment and webhook signatures accept matching secrets and reject altered payloads", () => {
@@ -678,5 +784,87 @@ test("payment persistence failure cannot complete an order, and failed attempts 
     Payment.create = originalPaymentCreate;
     Payment.findOneAndUpdate = originalPaymentUpsert;
     Payment.updateOne = originalPaymentUpdateOne;
+  }
+});
+
+test("reconciliation fulfills captured payments and continues when Razorpay fails", async () => {
+  const originalOrderFind = Order.find;
+  const originalOrderFindOne = Order.findOne;
+  const originalOrderUpdateOne = Order.updateOne;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const originalWarn = console.warn;
+  const pendingOrders = [
+    { _id: "local-order-1", razorpayOrderId: "order_captured" },
+    { _id: "local-order-2", razorpayOrderId: "order_unavailable" },
+  ];
+  const orders = new Map([
+    ["order_captured", {
+      _id: "local-order-1", sellerId: "seller-1", buyerId: "buyer-1",
+      amountPaise: 2500, status: "pending",
+    }],
+    ["order_unavailable", {
+      _id: "local-order-2", sellerId: "seller-1", buyerId: "buyer-1",
+      amountPaise: 5000, status: "pending",
+    }],
+  ]);
+  let savedPayment = null;
+  Order.find = (filter) => {
+    assert.equal(filter.status, "pending");
+    assert.equal(filter.buyerId, "buyer-1");
+    assert.ok(filter.createdAt.$gte instanceof Date);
+    return { select: () => ({ lean: async () => pendingOrders }) };
+  };
+  Order.findOne = (filter) => ({ select: async () => orders.get(filter.razorpayOrderId) });
+  Order.updateOne = async (filter, update) => {
+    const order = [...orders.values()].find((item) => item._id === filter._id);
+    if (order.status !== "completed") order.status = update.$set.status;
+    return { modifiedCount: 1 };
+  };
+  Payment.findOneAndUpdate = async (_filter, update) => {
+    savedPayment = update.$set;
+    return savedPayment;
+  };
+  console.warn = () => {};
+  try {
+    await reconcilePendingOrders("buyer-1", {
+      orders: {
+        fetchPayments: async (razorpayOrderId) => {
+          if (razorpayOrderId === "order_unavailable") throw new Error("provider unavailable");
+          return {
+            items: [{
+              id: "pay_captured", order_id: razorpayOrderId, amount: 2500,
+              currency: "INR", status: "captured", method: "card",
+            }],
+          };
+        },
+      },
+    });
+    assert.equal(orders.get("order_captured").status, "completed");
+    assert.equal(orders.get("order_unavailable").status, "pending");
+    assert.equal(savedPayment.providerReference, "pay_captured");
+  } finally {
+    Order.find = originalOrderFind;
+    Order.findOne = originalOrderFindOne;
+    Order.updateOne = originalOrderUpdateOne;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
+    console.warn = originalWarn;
+  }
+});
+
+test("fulfillment returns without touching an already completed order", async () => {
+  const originalOrderFindOne = Order.findOne;
+  const originalPaymentUpsert = Payment.findOneAndUpdate;
+  const completedOrder = { status: "completed" };
+  Order.findOne = () => ({ select: async () => completedOrder });
+  Payment.findOneAndUpdate = async () => {
+    assert.fail("completed orders must not rewrite payment records");
+  };
+  try {
+    await fulfillOrder("order_already_done", "pay_already_done", {
+      id: "pay_already_done", order_id: "order_already_done", status: "captured",
+    });
+  } finally {
+    Order.findOne = originalOrderFindOne;
+    Payment.findOneAndUpdate = originalPaymentUpsert;
   }
 });

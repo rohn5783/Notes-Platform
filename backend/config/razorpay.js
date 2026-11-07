@@ -4,8 +4,7 @@ import Razorpay from "razorpay";
 export function hasRazorpayConfig() {
   return Boolean(
     process.env.RAZORPAY_KEY_ID &&
-    process.env.RAZORPAY_KEY_SECRET &&
-    process.env.RAZORPAY_WEBHOOK_SECRET,
+    process.env.RAZORPAY_KEY_SECRET,
   );
 }
 
@@ -43,4 +42,3 @@ function createCheckoutSignature(orderId, paymentId) {
     .update(`${orderId}|${paymentId}`)
     .digest("hex");
 }
-

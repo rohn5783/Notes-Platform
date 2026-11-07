@@ -213,7 +213,7 @@ export async function verifyNoteCheckout(req, res) {
     }
 
     if (providerPayment.status === "captured") {
-      await recordCapturedPayment(providerPayment);
+      await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
       return res.json({ success: true, status: "completed", orderId: order._id });
     }
     if (providerPayment.status === "authorized") {
@@ -223,7 +223,7 @@ export async function verifyNoteCheckout(req, res) {
         "INR",
       );
       if (providerPayment.status === "captured") {
-        await recordCapturedPayment(providerPayment);
+        await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
         return res.json({ success: true, status: "completed", orderId: order._id });
       }
     }
@@ -240,7 +240,11 @@ export async function verifyNoteCheckout(req, res) {
 
 export async function razorpayWebhook(req, res) {
   const signature = req.get("x-razorpay-signature");
-  if (!Buffer.isBuffer(req.body) || !process.env.RAZORPAY_WEBHOOK_SECRET) {
+  if (!process.env.RAZORPAY_WEBHOOK_SECRET) {
+    console.warn("Razorpay webhook ignored because RAZORPAY_WEBHOOK_SECRET is not configured.");
+    return fail(res, 503, "Razorpay webhook is not configured.");
+  }
+  if (!Buffer.isBuffer(req.body)) {
     return fail(res, 503, "Razorpay webhook is not configured.");
   }
   if (!verifyRazorpayWebhookSignature(req.body, signature)) {
@@ -252,6 +256,16 @@ export async function razorpayWebhook(req, res) {
     const payment = event?.payload?.payment?.entity;
     if (event.event === "payment.captured" && payment) {
       await recordCapturedPayment(payment);
+    } else if (event.event === "order.paid") {
+      const paidOrder = event?.payload?.order?.entity;
+      const orderId = payment?.order_id || paidOrder?.id;
+      if (orderId) {
+        if (payment?.status === "captured") {
+          await fulfillOrder(orderId, payment.id, payment);
+        } else {
+          await fulfillFromCapturedOrderPayments(orderId);
+        }
+      }
     } else if (event.event === "payment.authorized" && payment) {
       await captureAuthorizedPayment(payment);
     } else if (event.event === "payment.failed" && payment) {
@@ -282,35 +296,47 @@ async function captureAuthorizedPayment(providerPayment) {
 }
 
 export async function recordCapturedPayment(providerPayment) {
+  return fulfillOrder(providerPayment?.order_id, providerPayment?.id, providerPayment);
+}
+
+export async function fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment = null) {
   if (
-    !providerPayment?.order_id || !providerPayment?.id ||
-    providerPayment.status !== "captured" || providerPayment.currency !== "INR"
+    typeof razorpayOrderId !== "string" || typeof razorpayPaymentId !== "string"
   ) return;
 
-  const order = await Order.findOne({ razorpayOrderId: providerPayment.order_id })
-    .select("+razorpayOrderId +activeCheckoutKey");
-  if (!order || order.amountPaise !== providerPayment.amount) return;
+  const order = await Order.findOne({ razorpayOrderId })
+    .select("+razorpayOrderId +razorpayPaymentId +activeCheckoutKey");
+  if (!order || order.status === "completed") return;
+
+  const capturedPayment = providerPayment || await getRazorpayClient().payments.fetch(razorpayPaymentId);
+  if (
+    capturedPayment?.order_id !== razorpayOrderId ||
+    capturedPayment?.id !== razorpayPaymentId ||
+    capturedPayment.status !== "captured" ||
+    capturedPayment.currency !== "INR" ||
+    capturedPayment.amount !== order.amountPaise
+  ) return;
 
   const completedPayment = {
     sellerId: order.sellerId,
     orderId: order._id,
     buyerId: order.buyerId,
-    amountPaise: providerPayment.amount,
+    amountPaise: capturedPayment.amount,
     status: "completed",
-    paymentMethod: providerPayment.method || null,
-    providerOrderId: providerPayment.order_id,
-    providerReference: providerPayment.id,
+    paymentMethod: capturedPayment.method || null,
+    providerOrderId: capturedPayment.order_id,
+    providerReference: capturedPayment.id,
   };
   try {
     await Payment.findOneAndUpdate(
-      { providerOrderId: providerPayment.order_id },
+      { providerOrderId: capturedPayment.order_id },
       { $set: completedPayment },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     );
   } catch (error) {
     if (error?.code !== 11000) throw error;
     // Concurrent webhook upserts can race on the unique provider-order index.
-    const racedPayment = await Payment.findOne({ providerOrderId: providerPayment.order_id })
+    const racedPayment = await Payment.findOne({ providerOrderId: capturedPayment.order_id })
       .select("+providerOrderId +providerReference");
     if (!racedPayment) throw error;
     if (racedPayment.status !== "completed") {
@@ -323,10 +349,18 @@ export async function recordCapturedPayment(providerPayment) {
   await Order.updateOne(
     { _id: order._id, status: { $ne: "completed" } },
     {
-      $set: { status: "completed", razorpayPaymentId: providerPayment.id },
+      $set: { status: "completed", razorpayPaymentId: capturedPayment.id },
       $unset: { activeCheckoutKey: 1 },
     },
   );
+}
+
+async function fulfillFromCapturedOrderPayments(razorpayOrderId, razorpayClient = getRazorpayClient()) {
+  const payments = await razorpayClient.orders.fetchPayments(razorpayOrderId);
+  const capturedPayment = payments?.items?.find((payment) => payment.status === "captured");
+  if (capturedPayment?.id) {
+    await fulfillOrder(razorpayOrderId, capturedPayment.id, capturedPayment);
+  }
 }
 
 export async function recordFailedPayment(providerPayment) {
@@ -411,6 +445,8 @@ export async function getCatalog(_req, res) {
 
 export async function getBuyerOrders(req, res) {
   try {
+    await reconcilePendingOrders(req.userId);
+
     const requestedPage = Number.parseInt(req.query.page, 10) || 1;
     const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
     const pageSize = 100;
@@ -453,6 +489,34 @@ export async function getBuyerOrders(req, res) {
   } catch (error) {
     console.error("Buyer orders request failed:", error.message);
     return fail(res, 500, "Unable to load your purchases.");
+  }
+}
+
+export async function reconcilePendingOrders(buyerId, razorpayClient = getRazorpayClient()) {
+  if (!hasRazorpayConfig() || !razorpayClient) return;
+
+  const recentPendingOrders = await Order.find({
+    buyerId,
+    status: "pending",
+    createdAt: { $gte: new Date(Date.now() - 48 * 60 * 60 * 1000) },
+    razorpayOrderId: { $type: "string" },
+  })
+    .select("+razorpayOrderId")
+    .lean();
+
+  for (const order of recentPendingOrders) {
+    try {
+      const payments = await razorpayClient.orders.fetchPayments(order.razorpayOrderId);
+      const capturedPayment = payments?.items?.find((payment) => payment.status === "captured");
+      if (capturedPayment?.id) {
+        await fulfillOrder(order.razorpayOrderId, capturedPayment.id, capturedPayment);
+      }
+    } catch (error) {
+      console.warn(
+        `Razorpay order reconciliation failed for ${order.razorpayOrderId}:`,
+        error.message,
+      );
+    }
   }
 }
 
