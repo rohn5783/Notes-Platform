@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createSellerNote,
   deleteSellerNote,
+  deleteSellerNoteCover,
   getSellerNotes,
+  updateSellerNote,
+  uploadSellerNoteCover,
   uploadSellerDemoFile,
   uploadSellerNoteFile,
 } from '../../api/seller';
 import { apiUrl } from '../../api/base';
 import { formatInrFromPaise as money, parseInrToPaise } from '../../api/money';
+import BookCover from '../../components/BookCover';
 
 const emptyForm = {
   title: '',
@@ -23,6 +27,12 @@ export default function SellerNotes() {
   const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
   const [demoFile, setDemoFile] = useState(null);
+  const [coverFile, setCoverFile] = useState(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  const [savedCoverUrl, setSavedCoverUrl] = useState('');
+  const [coverUploaded, setCoverUploaded] = useState(false);
+  const [removeCover, setRemoveCover] = useState(false);
+  const [editingNote, setEditingNote] = useState(null);
   const [draftNoteId, setDraftNoteId] = useState('');
   const [mainFileUploaded, setMainFileUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -31,6 +41,12 @@ export default function SellerNotes() {
   const [notice, setNotice] = useState('');
   const fileInputRef = useRef(null);
   const demoFileInputRef = useRef(null);
+  const coverFileInputRef = useRef(null);
+  const coverPreviewUrlRef = useRef('');
+
+  useEffect(() => () => {
+    if (coverPreviewUrlRef.current) URL.revokeObjectURL(coverPreviewUrlRef.current);
+  }, []);
 
   const loadNotes = useCallback(async () => {
     const data = await getSellerNotes();
@@ -82,6 +98,97 @@ export default function SellerNotes() {
     setDemoFile(selectedFile);
   }
 
+  function handleCoverFileSelect(selectedFile) {
+    if (!selectedFile) return;
+    const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const acceptedExtension = /\.(jpe?g|png|webp)$/i.test(selectedFile.name);
+    if (!acceptedTypes.includes(selectedFile.type) && !acceptedExtension) {
+      setError('Choose a JPG, PNG, or WebP cover image.');
+      if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+      return;
+    }
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      setError('The cover image must be 5 MB or smaller.');
+      if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+      return;
+    }
+    if (coverPreviewUrlRef.current) URL.revokeObjectURL(coverPreviewUrlRef.current);
+    const previewUrl = URL.createObjectURL(selectedFile);
+    coverPreviewUrlRef.current = previewUrl;
+    setCoverPreviewUrl(previewUrl);
+    setCoverFile(selectedFile);
+    setCoverUploaded(false);
+    setRemoveCover(false);
+    setError('');
+  }
+
+  function clearCoverSelection() {
+    if (coverPreviewUrlRef.current) URL.revokeObjectURL(coverPreviewUrlRef.current);
+    coverPreviewUrlRef.current = '';
+    setCoverPreviewUrl('');
+    setCoverFile(null);
+    setCoverUploaded(false);
+    setRemoveCover(false);
+    if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+  }
+
+  function removeCurrentCover() {
+    if (coverPreviewUrlRef.current) URL.revokeObjectURL(coverPreviewUrlRef.current);
+    coverPreviewUrlRef.current = '';
+    setCoverPreviewUrl('');
+    setCoverFile(null);
+    setCoverUploaded(false);
+    setRemoveCover(true);
+    if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+  }
+
+  function clearForm() {
+    setForm(emptyForm);
+    setFile(null);
+    setDemoFile(null);
+    setDraftNoteId('');
+    setMainFileUploaded(false);
+    setEditingNote(null);
+    setSavedCoverUrl('');
+    setCoverUploaded(false);
+    setRemoveCover(false);
+    if (coverPreviewUrlRef.current) URL.revokeObjectURL(coverPreviewUrlRef.current);
+    coverPreviewUrlRef.current = '';
+    setCoverPreviewUrl('');
+    setCoverFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (demoFileInputRef.current) demoFileInputRef.current.value = '';
+    if (coverFileInputRef.current) coverFileInputRef.current.value = '';
+  }
+
+  function startEditing(note) {
+    clearForm();
+    setEditingNote(note);
+    setSavedCoverUrl(note.coverImageUrl || '');
+    setForm({
+      title: note.title,
+      subject: note.subject,
+      description: note.description || '',
+      price: (note.pricePaise / 100).toFixed(2),
+      promoCode: note.promoCode || '',
+      discountPercent: note.discountPercent ? String(note.discountPercent) : '',
+    });
+    setError('');
+    setNotice('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function notePayload(pricePaise) {
+    return {
+      title: form.title.trim(),
+      subject: form.subject.trim(),
+      description: form.description.trim(),
+      pricePaise,
+      promoCode: form.promoCode.trim().toUpperCase(),
+      discountPercent: form.discountPercent ? Number(form.discountPercent) : null,
+    };
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
@@ -92,7 +199,7 @@ export default function SellerNotes() {
       setError('Enter a valid price in rupees. Use 0 for a free note.');
       return;
     }
-    if (!file) {
+    if (!editingNote && !file && !mainFileUploaded) {
       setError('Attach a PDF before publishing.');
       return;
     }
@@ -103,19 +210,41 @@ export default function SellerNotes() {
 
     setLoading(true);
     try {
+      if (editingNote) {
+        await updateSellerNote(editingNote._id, notePayload(pricePaise));
+        if (coverFile && !coverUploaded) {
+          const result = await uploadSellerNoteCover(editingNote._id, coverFile);
+          setSavedCoverUrl(result.coverImageUrl);
+          setCoverUploaded(true);
+          setRemoveCover(false);
+        } else if (removeCover) {
+          await deleteSellerNoteCover(editingNote._id);
+        }
+        setNotice('Your note details and cover have been updated.');
+        clearForm();
+        await loadNotes();
+        return;
+      }
+
       let noteId = draftNoteId;
       if (!noteId) {
-        const created = await createSellerNote({
-          title: form.title.trim(),
-          subject: form.subject.trim(),
-          description: form.description.trim(),
-          pricePaise,
-          promoCode: form.promoCode.trim().toUpperCase(),
-          discountPercent: form.discountPercent ? Number(form.discountPercent) : null,
-        });
+        const created = await createSellerNote(notePayload(pricePaise));
         noteId = created.note._id;
         setDraftNoteId(noteId);
         setMainFileUploaded(false);
+      } else {
+        await updateSellerNote(noteId, notePayload(pricePaise));
+      }
+
+      if (coverFile && !coverUploaded) {
+        const result = await uploadSellerNoteCover(noteId, coverFile);
+        setSavedCoverUrl(result.coverImageUrl);
+        setCoverUploaded(true);
+        setRemoveCover(false);
+      } else if (removeCover && savedCoverUrl) {
+        await deleteSellerNoteCover(noteId);
+        setSavedCoverUrl('');
+        setRemoveCover(false);
       }
 
       if (!mainFileUploaded) {
@@ -126,13 +255,7 @@ export default function SellerNotes() {
       setNotice(demoFile
         ? 'Your full note and free demo are published in the marketplace.'
         : 'Your note is published in the marketplace.');
-      setForm(emptyForm);
-      setFile(null);
-      setDemoFile(null);
-      setDraftNoteId('');
-      setMainFileUploaded(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      if (demoFileInputRef.current) demoFileInputRef.current.value = '';
+      clearForm();
       await loadNotes();
     } catch (requestError) {
       setError(requestError.message);
@@ -177,7 +300,9 @@ export default function SellerNotes() {
 
       <div className="nv-upload-grid">
         <section className="nv-upload-form-panel" aria-labelledby="note-form-title">
-          <h2 className="nv-panel-title" id="note-form-title">Note details</h2>
+          <h2 className="nv-panel-title" id="note-form-title">
+            {editingNote ? 'Edit note details' : 'Note details'}
+          </h2>
           <form onSubmit={handleSubmit} className="nv-form">
             <div className="nv-form-group">
               <label htmlFor="note-title">Note title</label>
@@ -268,37 +393,76 @@ export default function SellerNotes() {
             <span className="nv-field-hint">The discount is calculated and checked by the server at checkout.</span>
 
             <div className="nv-form-group">
-              <label htmlFor="note-pdf">Full note PDF</label>
+              <label htmlFor="note-cover">Ebook cover image <span className="seller-muted">(optional)</span></label>
               <input
-                ref={fileInputRef}
-                id="note-pdf"
+                ref={coverFileInputRef}
+                id="note-cover"
                 type="file"
-                accept="application/pdf,.pdf"
-                onChange={(event) => handleFileSelect(event.target.files?.[0])}
-                required
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                onChange={(event) => handleCoverFileSelect(event.target.files?.[0])}
               />
               <span className="nv-field-hint">
-                {file
-                  ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`
-                  : 'Required · PDF only, up to 10 MB.'}
+                {coverFile
+                  ? `${coverFile.name} · ${(coverFile.size / (1024 * 1024)).toFixed(2)} MB`
+                  : 'JPG, PNG, or WebP · up to 5 MB. A generated cover appears when omitted.'}
               </span>
+              {(coverFile || editingNote?.coverImageUrl || savedCoverUrl) && (
+                <button
+                  className="nv-cover-remove"
+                  type="button"
+                  onClick={removeCover
+                    ? () => setRemoveCover(false)
+                    : coverFile ? clearCoverSelection : removeCurrentCover}
+                  disabled={loading}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {removeCover || coverFile ? 'undo' : 'delete'}
+                  </span>
+                  {removeCover
+                    ? 'Keep current cover'
+                    : coverFile ? 'Discard selected image' : 'Remove current cover'}
+                </button>
+              )}
             </div>
 
-            <div className="nv-form-group">
-              <label htmlFor="note-demo-pdf">Demo PDF <span className="seller-muted">(optional)</span></label>
-              <input
-                ref={demoFileInputRef}
-                id="note-demo-pdf"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={(event) => handleDemoFileSelect(event.target.files?.[0])}
-              />
-              <span className="nv-field-hint">
-                {demoFile
-                  ? `${demoFile.name} · ${(demoFile.size / (1024 * 1024)).toFixed(2)} MB`
-                  : 'Separate sample PDF, 1–5 pages and up to 10 MB. Buyers can preview it free.'}
-              </span>
-            </div>
+            {!editingNote && (
+              <>
+                <div className="nv-form-group">
+                  <label htmlFor="note-pdf">Full note PDF</label>
+                  <input
+                    ref={fileInputRef}
+                    id="note-pdf"
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(event) => handleFileSelect(event.target.files?.[0])}
+                    required={!mainFileUploaded}
+                  />
+                  <span className="nv-field-hint">
+                    {file
+                      ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`
+                      : mainFileUploaded
+                        ? 'PDF uploaded · ready to publish.'
+                        : 'Required · PDF only, up to 10 MB.'}
+                  </span>
+                </div>
+
+                <div className="nv-form-group">
+                  <label htmlFor="note-demo-pdf">Demo PDF <span className="seller-muted">(optional)</span></label>
+                  <input
+                    ref={demoFileInputRef}
+                    id="note-demo-pdf"
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(event) => handleDemoFileSelect(event.target.files?.[0])}
+                  />
+                  <span className="nv-field-hint">
+                    {demoFile
+                      ? `${demoFile.name} · ${(demoFile.size / (1024 * 1024)).toFixed(2)} MB`
+                      : 'Separate sample PDF, 1–5 pages and up to 10 MB. Buyers can preview it free.'}
+                  </span>
+                </div>
+              </>
+            )}
 
             <button type="submit" className="nv-btn-primary nv-btn-large" disabled={loading}>
               <span className={`material-symbols-outlined${loading ? ' nv-spin' : ''}`}>
@@ -306,12 +470,24 @@ export default function SellerNotes() {
               </span>
               <span>
                 {loading
-                  ? (demoFile ? 'Uploading PDFs…' : draftNoteId ? 'Uploading PDF…' : 'Creating draft…')
-                  : draftNoteId
+                  ? (editingNote ? 'Saving changes…' : demoFile ? 'Uploading files…' : draftNoteId ? 'Uploading note…' : 'Creating note…')
+                  : editingNote
+                    ? 'Save changes'
+                    : draftNoteId
                     ? 'Retry upload'
                     : demoFile ? 'Publish note + free demo' : 'Publish note'}
               </span>
             </button>
+            {editingNote && (
+              <button
+                type="button"
+                className="nv-btn-cancel-edit"
+                onClick={clearForm}
+                disabled={loading}
+              >
+                Cancel editing
+              </button>
+            )}
           </form>
         </section>
 
@@ -324,9 +500,16 @@ export default function SellerNotes() {
             <span className="seller-muted">Marketplace listing</span>
           </div>
           <article className="nv-preview-card">
+            <BookCover
+              key={coverPreviewUrl || (removeCover ? 'removed' : savedCoverUrl || editingNote?.coverImageUrl) || 'fallback'}
+              src={coverPreviewUrl || (removeCover ? '' : savedCoverUrl || editingNote?.coverImageUrl)}
+              title={form.title.trim() || 'Note title'}
+              subject={form.subject || 'Subject'}
+              fileSize={file?.size || 0}
+              className="seller-book-cover"
+            />
             <div className="nv-card-top">
               <span className="nv-badge-cat">{form.subject || 'Subject'}</span>
-              <span className="nv-badge-file">{file ? 'PDF attached' : 'PDF'}</span>
             </div>
             <h2 className="nv-preview-title">{form.title.trim() || 'Note title'}</h2>
             <p className="nv-preview-description">
@@ -399,6 +582,16 @@ export default function SellerNotes() {
                     </td>
                     <td>
                       <div className="nv-row-actions">
+                        {note.status !== 'archived' && (
+                          <button
+                            type="button"
+                            className="nv-action-edit"
+                            onClick={() => startEditing(note)}
+                            aria-label={`Edit ${note.title}`}
+                          >
+                            <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+                          </button>
+                        )}
                         {note.status === 'published' && (
                           <a
                             href={apiUrl(`/seller/notes/${encodeURIComponent(note._id)}/file`)}

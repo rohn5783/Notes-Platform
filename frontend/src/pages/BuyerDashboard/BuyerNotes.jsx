@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../../context/useAuth';
 import PdfViewer from '../../components/PdfViewer/PdfViewer';
 import DemoPdfViewer from '../../components/DemoPdfViewer/DemoPdfViewer';
+import BookCover from '../../components/BookCover';
 
 const formatPrice = (paise) =>
   new Intl.NumberFormat('en-IN', {
@@ -15,11 +16,6 @@ const formatPrice = (paise) =>
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format((paise || 0) / 100);
-
-const formatSize = (bytes) =>
-  bytes >= 1024 * 1024
-    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-    : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`;
 
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve();
@@ -324,14 +320,16 @@ export default function BuyerNotes() {
 
             return (
               <article className="nv-note-card group" key={note._id}>
+                <BookCover
+                  src={note.coverImageUrl}
+                  title={note.title}
+                  subject={note.subject}
+                  fileSize={note.fileSize}
+                  className="nv-note-card-cover"
+                />
+
                 <div className="nv-note-card-header">
                   <span className="nv-badge-cat">{note.subject}</span>
-                  <div className="nv-card-badges-right">
-                    {note.fileSize ? (
-                      <span className="nv-badge-filesize">{formatSize(note.fileSize)}</span>
-                    ) : null}
-                    <span className="nv-badge-file">PDF</span>
-                  </div>
                 </div>
 
                 <h2 className="nv-note-card-title">{note.title}</h2>

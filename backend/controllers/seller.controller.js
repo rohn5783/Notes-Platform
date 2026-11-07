@@ -12,6 +12,7 @@ import { sendSupportMail } from "../config/mailer.js";
 import { PDFDocument } from "pdf-lib";
 
 const maxNoteSize = 10 * 1024 * 1024;
+const maxCoverImageSize = 5 * 1024 * 1024;
 
 const fail = (res, status, message) =>
   res.status(status).json({ success: false, message });
@@ -111,7 +112,7 @@ export async function getSellerDashboard(req, res) {
 export async function listNotes(req, res) {
   try {
     const notes = await Note.find({ sellerId: req.userId })
-      .select("title subject description pricePaise promoCode discountPercent fileSize demoFileSize demoPageCount status createdAt updatedAt")
+      .select("title subject description pricePaise promoCode discountPercent fileSize demoFileSize demoPageCount coverImageUrl status createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -136,6 +137,190 @@ export async function createNote(req, res) {
   } catch (error) {
     console.error("Seller note creation failed:", error.message);
     return fail(res, 500, "Unable to create the note.");
+  }
+}
+
+export async function updateNote(req, res) {
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note not found.");
+  }
+  const validation = validateNoteFields(req.body);
+  if (validation.error) return fail(res, 400, validation.error);
+
+  try {
+    const note = await Note.findOne({
+      _id: req.params.noteId,
+      sellerId: req.userId,
+      status: { $ne: "archived" },
+    });
+    if (!note) return fail(res, 404, "Note not found.");
+
+    if (
+      note.pricePaise !== validation.value.pricePaise &&
+      await Order.exists({
+        noteId: note._id,
+        status: { $in: ["pending", "completed"] },
+      })
+    ) {
+      return fail(res, 409, "The price cannot be changed while this note has active or completed orders.");
+    }
+
+    Object.assign(note, validation.value);
+    await note.save();
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    return res.json({ success: true, note });
+  } catch (error) {
+    console.error("Seller note update failed:", error.message);
+    return fail(res, 500, "Unable to update the note.");
+  }
+}
+
+function coverImageFormat(buffer) {
+  if (
+    buffer.length >= 8 &&
+    buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) return "png";
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "jpg";
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP"
+  ) return "webp";
+  return null;
+}
+
+export async function uploadNoteCover(req, res) {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return fail(res, 400, "Choose a JPG, PNG, or WebP cover image.");
+  }
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note not found.");
+  }
+  if (req.body.length > maxCoverImageSize) {
+    return fail(res, 413, "Cover images must be 5 MB or smaller.");
+  }
+
+  const formatsByMimeType = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+  const mimeType = req.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const imageFormat = coverImageFormat(req.body);
+  if (!imageFormat || formatsByMimeType[mimeType] !== imageFormat) {
+    return fail(res, 415, "The cover must be a valid JPG, PNG, or WebP image.");
+  }
+  if (!hasCloudinaryConfig()) {
+    return fail(res, 503, "Cloudinary storage is not configured on the server.");
+  }
+
+  try {
+    const note = await Note.findOne({
+      _id: req.params.noteId,
+      sellerId: req.userId,
+      status: { $ne: "archived" },
+    }).select("+coverImagePublicId");
+    if (!note) return fail(res, 404, "Note not found.");
+
+    const publicId = `note-covers/${req.userId}/${crypto.randomUUID()}`;
+    const uploadResult = await new Promise((resolve, reject) => {
+      const cloudinaryStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: "image",
+          public_id: publicId,
+          overwrite: false,
+          unique_filename: false,
+          use_filename: false,
+          allowed_formats: ["jpg", "jpeg", "png", "webp"],
+        },
+        (error, result) => (error ? reject(error) : resolve(result)),
+      );
+      cloudinaryStream.on("error", reject);
+      Readable.from([req.body]).on("error", reject).pipe(cloudinaryStream);
+    });
+
+    if (!uploadResult?.public_id) {
+      throw new Error("Cloudinary did not return the uploaded cover image details.");
+    }
+    if (typeof uploadResult.secure_url !== "string" || !uploadResult.secure_url.startsWith("https://")) {
+      await cloudinary.uploader.destroy(uploadResult.public_id, {
+        resource_type: "image",
+        invalidate: true,
+      }).catch((cleanupError) => {
+        console.error("Unable to remove cover image with an invalid URL:", cleanupError.message);
+      });
+      throw new Error("Cloudinary did not return a secure cover image URL.");
+    }
+
+    const oldPublicId = note.coverImagePublicId;
+    note.coverImageUrl = uploadResult.secure_url;
+    note.coverImagePublicId = uploadResult.public_id;
+    try {
+      await note.save();
+    } catch (error) {
+      await cloudinary.uploader.destroy(uploadResult.public_id, {
+        resource_type: "image",
+        invalidate: true,
+      }).catch((cleanupError) => {
+        console.error("Unable to remove unlinked cover image:", cleanupError.message);
+      });
+      throw error;
+    }
+
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    if (oldPublicId) {
+      await cloudinary.uploader.destroy(oldPublicId, {
+        resource_type: "image",
+        invalidate: true,
+      }).catch((error) => {
+        console.error("Unable to remove replaced cover image:", error.message);
+      });
+    }
+    return res.json({
+      success: true,
+      coverImageUrl: note.coverImageUrl,
+    });
+  } catch (error) {
+    console.error("Seller cover image upload failed:", error.message);
+    return fail(res, 500, "Unable to upload the cover image.");
+  }
+}
+
+export async function deleteNoteCover(req, res) {
+  if (!mongoose.isValidObjectId(req.params.noteId)) {
+    return fail(res, 404, "Note not found.");
+  }
+  try {
+    const note = await Note.findOne({
+      _id: req.params.noteId,
+      sellerId: req.userId,
+      status: { $ne: "archived" },
+    }).select("+coverImagePublicId");
+    if (!note) return fail(res, 404, "Note not found.");
+
+    if (note.coverImagePublicId) {
+      if (!hasCloudinaryConfig()) {
+        return fail(res, 503, "Cloudinary storage is not configured on the server.");
+      }
+      const result = await cloudinary.uploader.destroy(note.coverImagePublicId, {
+        resource_type: "image",
+        invalidate: true,
+      });
+      if (result.result !== "ok" && result.result !== "not found") {
+        console.error("Cloudinary did not confirm cover image deletion:", result.result);
+        return fail(res, 502, "Unable to remove the cover image. Try again.");
+      }
+    }
+    note.coverImageUrl = null;
+    note.coverImagePublicId = null;
+    await note.save();
+    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Seller cover image removal failed:", error.message);
+    return fail(res, 500, "Unable to remove the cover image.");
   }
 }
 
@@ -298,7 +483,7 @@ export async function deleteNote(req, res) {
     const note = await Note.findOne({
       _id: req.params.noteId,
       sellerId: req.userId,
-    }).select("+cloudinaryPublicId +cloudinaryAssetId +demoCloudinaryPublicId +demoCloudinaryAssetId");
+    }).select("+cloudinaryPublicId +cloudinaryAssetId +demoCloudinaryPublicId +demoCloudinaryAssetId +coverImagePublicId");
     if (!note) return fail(res, 404, "Note not found.");
 
     const hasOrders = await Order.exists({
@@ -310,14 +495,22 @@ export async function deleteNote(req, res) {
       note.status = "archived";
       note.demoPageCount = 0;
       const demoPublicId = note.demoCloudinaryPublicId;
+      const coverPublicId = note.coverImagePublicId;
       note.demoCloudinaryPublicId = null;
       note.demoCloudinaryAssetId = null;
       note.demoFileSize = null;
+      note.coverImagePublicId = null;
+      note.coverImageUrl = null;
       await note.save();
       if (demoPublicId && hasCloudinaryConfig()) {
         await cloudinary.uploader.destroy(demoPublicId, {
           resource_type: "raw", type: "authenticated", invalidate: true,
         }).catch((error) => console.error("Unable to remove archived demo PDF:", error.message));
+      }
+      if (coverPublicId && hasCloudinaryConfig()) {
+        await cloudinary.uploader.destroy(coverPublicId, {
+          resource_type: "image", invalidate: true,
+        }).catch((error) => console.error("Unable to remove archived cover image:", error.message));
       }
       await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
       return res.json({
@@ -355,6 +548,20 @@ export async function deleteNote(req, res) {
       if (result.result !== "ok" && result.result !== "not found") {
         console.error("Cloudinary did not confirm demo deletion:", result.result);
         return fail(res, 502, "Unable to remove the demo file. Try again.");
+      }
+    }
+
+    if (note.coverImagePublicId) {
+      if (!hasCloudinaryConfig()) {
+        return fail(res, 503, "Cloudinary storage is not configured on the server.");
+      }
+      const result = await cloudinary.uploader.destroy(note.coverImagePublicId, {
+        resource_type: "image",
+        invalidate: true,
+      });
+      if (result.result !== "ok" && result.result !== "not found") {
+        console.error("Cloudinary did not confirm cover image deletion:", result.result);
+        return fail(res, 502, "Unable to remove the cover image. Try again.");
       }
     }
 

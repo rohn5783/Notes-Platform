@@ -124,7 +124,7 @@ app.use((error, req, res, next) => {
     requestId: req.requestId,
     message:
       status === 413
-        ? "Request is too large. PDF files must be 10 MB or smaller."
+        ? "The uploaded file exceeds the size limit for this file type."
         : status >= 500
           ? "The server could not complete the request."
           : "The request could not be processed.",

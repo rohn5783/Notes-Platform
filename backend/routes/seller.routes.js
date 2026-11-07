@@ -5,6 +5,7 @@ import { authUser, requireRole, requireVerifiedEmail } from "../middleware/auth.
 import {
   createNote,
   createSupportTicket,
+  deleteNoteCover,
   deleteNote,
   downloadNoteFile,
   getOrders,
@@ -13,7 +14,9 @@ import {
   listNotes,
   updateProfile,
   uploadNoteDemoFile,
+  uploadNoteCover,
   uploadNoteFile,
+  updateNote,
 } from "../controllers/seller.controller.js";
 
 const sellerRouter = Router();
@@ -24,6 +27,14 @@ const uploadLimiter = createApiRateLimit("seller-upload", {
   legacyHeaders: false,
   handler: (_req, res) =>
     res.status(429).json({ success: false, message: "Too many uploads. Try again later." }),
+});
+const coverUploadLimiter = createApiRateLimit("seller-cover-upload", {
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ success: false, message: "Too many cover uploads. Try again later." }),
 });
 const supportLimiter = createApiRateLimit("seller-support", {
   windowMs: 60 * 60 * 1000,
@@ -38,6 +49,14 @@ sellerRouter.use(authUser, requireRole("seller"), requireVerifiedEmail);
 sellerRouter.get("/dashboard", getSellerDashboard);
 sellerRouter.get("/notes", listNotes);
 sellerRouter.post("/notes", createNote);
+sellerRouter.patch("/notes/:noteId", updateNote);
+sellerRouter.put(
+  "/notes/:noteId/cover",
+  coverUploadLimiter,
+  express.raw({ type: "*/*", limit: "5mb" }),
+  uploadNoteCover,
+);
+sellerRouter.delete("/notes/:noteId/cover", deleteNoteCover);
 sellerRouter.put(
   "/notes/:noteId/file",
   uploadLimiter,

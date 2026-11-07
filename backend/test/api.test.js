@@ -492,6 +492,218 @@ test("failed and repeated PDF uploads retry the same seller draft", async () => 
   }
 });
 
+test("seller cover uploads validate image bytes, replace old images, and can be removed", async () => {
+  const savedFindOne = Note.findOne;
+  const savedUploadStream = cloudinary.uploader.upload_stream;
+  const savedDestroy = cloudinary.uploader.destroy;
+  const note = {
+    _id: "64c000000000000000000003",
+    status: "published",
+    coverImageUrl: "https://res.cloudinary.com/test/old-cover.jpg",
+    coverImagePublicId: "old-cover",
+    save: async () => {},
+  };
+  let uploadOptions;
+  const deletedAssets = [];
+  Note.findOne = () => ({ select: async () => note });
+  cloudinary.uploader.upload_stream = (options, callback) => {
+    uploadOptions = options;
+    const stream = new PassThrough();
+    stream.on("finish", () => callback(null, {
+      public_id: "new-cover",
+      secure_url: "https://res.cloudinary.com/test/new-cover.png",
+    }));
+    return stream;
+  };
+  cloudinary.uploader.destroy = async (publicId, options) => {
+    deletedAssets.push({ publicId, options });
+    return { result: "ok" };
+  };
+
+  try {
+    const invalid = await request(`/api/seller/notes/${note._id}/cover`, {
+      method: "PUT",
+      userId: "64c000000000000000000002",
+      headers: { "Content-Type": "image/png" },
+      body: Buffer.from("not an image"),
+    });
+    assert.equal(invalid.status, 415);
+
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(20),
+    ]);
+    const uploaded = await request(`/api/seller/notes/${note._id}/cover`, {
+      method: "PUT",
+      userId: "64c000000000000000000002",
+      headers: { "Content-Type": "image/png" },
+      body: png,
+    });
+    assert.equal(uploaded.status, 200);
+    assert.equal((await uploaded.json()).coverImageUrl, note.coverImageUrl);
+    assert.equal(note.coverImagePublicId, "new-cover");
+    assert.equal(uploadOptions.resource_type, "image");
+    assert.deepEqual(deletedAssets[0], {
+      publicId: "old-cover",
+      options: { resource_type: "image", invalidate: true },
+    });
+
+    const removed = await request(`/api/seller/notes/${note._id}/cover`, {
+      method: "DELETE",
+      userId: "64c000000000000000000002",
+    });
+    assert.equal(removed.status, 200);
+    assert.equal(note.coverImageUrl, null);
+    assert.equal(note.coverImagePublicId, null);
+    assert.equal(deletedAssets[1].publicId, "new-cover");
+  } finally {
+    Note.findOne = savedFindOne;
+    cloudinary.uploader.upload_stream = savedUploadStream;
+    cloudinary.uploader.destroy = savedDestroy;
+  }
+});
+
+test("deleting a note also deletes its Cloudinary cover image", async () => {
+  const savedFindOne = Note.findOne;
+  const savedDeleteOne = Note.deleteOne;
+  const savedExists = Order.exists;
+  const savedDestroy = cloudinary.uploader.destroy;
+  const note = {
+    _id: "64c000000000000000000003",
+    cloudinaryPublicId: null,
+    demoCloudinaryPublicId: null,
+    coverImageUrl: "https://res.cloudinary.com/test/cover.jpg",
+    coverImagePublicId: "note-cover-to-delete",
+  };
+  let deletedNote;
+  let deletedCover;
+  Note.findOne = () => ({ select: async () => note });
+  Note.deleteOne = async (query) => {
+    deletedNote = query;
+    return { deletedCount: 1 };
+  };
+  Order.exists = async () => false;
+  cloudinary.uploader.destroy = async (publicId, options) => {
+    deletedCover = { publicId, options };
+    return { result: "ok" };
+  };
+
+  try {
+    const response = await request(`/api/seller/notes/${note._id}`, {
+      method: "DELETE",
+      userId: "64c000000000000000000002",
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(deletedCover, {
+      publicId: "note-cover-to-delete",
+      options: { resource_type: "image", invalidate: true },
+    });
+    assert.equal(String(deletedNote._id), note._id);
+  } finally {
+    Note.findOne = savedFindOne;
+    Note.deleteOne = savedDeleteOne;
+    Order.exists = savedExists;
+    cloudinary.uploader.destroy = savedDestroy;
+  }
+});
+
+test("sellers can update note details while protected prices cannot change after purchase", async () => {
+  const savedFindOne = Note.findOne;
+  const savedExists = Order.exists;
+  const note = {
+    _id: "64c000000000000000000003",
+    title: "Old title",
+    subject: "Math",
+    description: "",
+    pricePaise: 10000,
+    promoCode: null,
+    discountPercent: null,
+    save: async () => {},
+  };
+  Note.findOne = () => note;
+  Order.exists = async () => false;
+
+  try {
+    const response = await request(`/api/seller/notes/${note._id}`, {
+      method: "PATCH",
+      userId: "64c000000000000000000002",
+      body: JSON.stringify({
+        title: "Updated title",
+        subject: "Science",
+        description: "Updated description",
+        pricePaise: 10000,
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(note.title, "Updated title");
+
+    Order.exists = async () => true;
+    const priceChange = await request(`/api/seller/notes/${note._id}`, {
+      method: "PATCH",
+      userId: "64c000000000000000000002",
+      body: JSON.stringify({
+        title: "Updated title",
+        subject: "Science",
+        description: "Updated description",
+        pricePaise: 12000,
+      }),
+    });
+    assert.equal(priceChange.status, 409);
+
+    const buyerEdit = await request(`/api/seller/notes/${note._id}`, {
+      method: "PATCH",
+      userId: "64c000000000000000000001",
+      body: JSON.stringify({
+        title: "Unauthorized",
+        subject: "Science",
+        description: "",
+        pricePaise: 10000,
+      }),
+    });
+    assert.equal(buyerEdit.status, 403);
+  } finally {
+    Note.findOne = savedFindOne;
+    Order.exists = savedExists;
+  }
+});
+
+test("buyer catalog exposes per-note covers and keeps legacy notes valid", async () => {
+  const savedFind = Note.find;
+  const catalogNotes = [
+    {
+      _id: "64c000000000000000000003",
+      title: "Covered notes",
+      coverImageUrl: "https://res.cloudinary.com/test/covered.jpg",
+      demoCloudinaryPublicId: null,
+    },
+    {
+      _id: "64c000000000000000000004",
+      title: "Legacy notes",
+      demoCloudinaryPublicId: null,
+    },
+  ];
+  Note.find = () => ({
+    select() { return this; },
+    populate() { return this; },
+    sort() { return this; },
+    limit() { return this; },
+    lean: async () => catalogNotes,
+  });
+
+  try {
+    const response = await request("/api/buyer/notes", {
+      userId: "64c000000000000000000001",
+    });
+    const { notes } = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(notes[0].coverImageUrl, catalogNotes[0].coverImageUrl);
+    assert.equal("coverImageUrl" in notes[1], false);
+    assert.equal(notes[1].demoPageCount, 0);
+  } finally {
+    Note.find = savedFind;
+  }
+});
+
 test("checkout rejects an invalid note id before contacting payment services", async () => {
   const response = await request("/api/buyer/notes/not-an-id/checkout", {
     method: "POST",

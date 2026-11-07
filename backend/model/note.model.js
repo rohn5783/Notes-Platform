@@ -16,6 +16,8 @@ const noteSchema = new mongoose.Schema(
     discountPercent: { type: Number, min: 1, max: 100, default: null },
     cloudinaryPublicId: { type: String, default: null, select: false },
     cloudinaryAssetId: { type: String, default: null, select: false },
+    coverImageUrl: { type: String, default: null },
+    coverImagePublicId: { type: String, default: null, select: false },
     demoCloudinaryPublicId: { type: String, default: null, select: false },
     demoCloudinaryAssetId: { type: String, default: null, select: false },
     demoFileSize: { type: Number, default: null },

@@ -418,7 +418,7 @@ export async function getCatalog(_req, res) {
       status: "published",
       cloudinaryPublicId: { $ne: null },
     })
-      .select("title subject description pricePaise discountPercent fileSize demoPageCount createdAt sellerId +demoCloudinaryPublicId")
+      .select("title subject description pricePaise discountPercent fileSize demoPageCount coverImageUrl createdAt sellerId +demoCloudinaryPublicId")
       .populate("sellerId", "username displayName")
       .sort({ createdAt: -1 })
       .limit(100)

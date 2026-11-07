@@ -35,6 +35,37 @@ export function createSellerNote(note) {
   return sellerRequest('/notes', { method: 'POST', body: JSON.stringify(note) });
 }
 
+export function updateSellerNote(noteId, note) {
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(note),
+  });
+}
+
+export function uploadSellerNoteCover(noteId, file) {
+  const fileExtension = file.name.split('.').pop()?.toLowerCase();
+  const contentTypeByExtension = ({
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+  });
+  const contentType = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    ? file.type
+    : contentTypeByExtension[fileExtension];
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}/cover`, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType },
+    body: file,
+  });
+}
+
+export function deleteSellerNoteCover(noteId) {
+  return sellerRequest(`/notes/${encodeURIComponent(noteId)}/cover`, {
+    method: 'DELETE',
+  });
+}
+
 export function uploadSellerNoteFile(noteId, file) {
   return sellerRequest(`/notes/${encodeURIComponent(noteId)}/file`, {
     method: 'PUT',
