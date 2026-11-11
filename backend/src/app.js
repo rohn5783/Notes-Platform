@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import helmet from "helmet";
+import { ipKeyGenerator } from "express-rate-limit";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 const app = express();
 
@@ -16,12 +17,21 @@ app.use((req, res, next) => {
   next();
 });
 
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+
+if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
+  throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
+}
+
+app.set("trust proxy", trustProxyHops);
+
 const limiter = createApiRateLimit("global-api", {
   windowMs: 15 * 60 * 1000,
   limit: 100,
   skip: (req) => req.path === "/api/config/public",
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? req.socket?.remoteAddress ?? "unknown"),
   message: { success: false, message: "Too many requests. Try again later." },
 });
 
@@ -43,14 +53,6 @@ import sellerRouter from "../routes/seller.routes.js";
 import buyerRouter from "../routes/buyer.routes.js";
 import notesRouter from "../routes/notes.routes.js";
 import { razorpayWebhook } from "../controllers/buyer.controller.js";
-
-const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
-
-if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
-  throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
-}
-
-app.set("trust proxy", trustProxyHops);
 
 app.use(
   cors({

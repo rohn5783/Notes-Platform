@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { ipKeyGenerator } from "express-rate-limit";
 import { createApiRateLimit } from "../middleware/redis-rate-limit.js";
 import {
   forgotPassword,
@@ -20,6 +21,7 @@ const createLimiter = (namespace, windowMs, limit, message) =>
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(req.ip ?? req.socket?.remoteAddress ?? "unknown"),
     handler: (_req, res) => res.status(429).json({ success: false, message }),
   });
 
