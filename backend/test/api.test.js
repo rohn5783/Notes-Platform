@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import Razorpay from "razorpay";
 import { createVerificationToken } from "../controllers/auth.controller.js";
 import { verifyRazorpayCheckoutSignature, verifyRazorpayWebhookSignature } from "../config/razorpay.js";
@@ -123,6 +124,13 @@ test("ping endpoint reports that the server is awake", async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "Server is awake!" });
+});
+
+test("API health endpoint responds immediately without database readiness", async () => {
+  const response = await request("/api/health");
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
 });
 
 test("health endpoints separate liveness from database readiness", async () => {
@@ -345,9 +353,17 @@ test("login sets an httpOnly session cookie without returning the token", async 
   const user = {
     ...users.get("64c000000000000000000001"),
     emailVerified: true,
-    comparePassword: async (password) => password === "correct-password",
+    password: await bcrypt.hash("correct-password", 4),
   };
-  User.findOne = () => ({ select: async () => user });
+  let leanCalled = false;
+  User.findOne = () => ({
+    select: () => ({
+      lean: async () => {
+        leanCalled = true;
+        return user;
+      },
+    }),
+  });
 
   const previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "production";
@@ -363,6 +379,7 @@ test("login sets an httpOnly session cookie without returning the token", async 
     const cookie = response.headers.get("set-cookie") ?? "";
 
     assert.equal(response.status, 200);
+    assert.equal(leanCalled, true);
     assert.equal(payload.user.role, "buyer");
     assert.equal("password" in payload.user, false);
     assert.match(cookie, /HttpOnly/i);

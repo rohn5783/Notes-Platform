@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
+export const BCRYPT_SALT_ROUNDS = 10;
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -21,6 +23,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       unique: true,
+      index: true,
       lowercase: true,
       trim: true,
       maxlength: 254,
@@ -76,7 +79,7 @@ userSchema.index(
 
 userSchema.pre("save", async function () {
   if (this.isModified("password")) {
-    this.password = await bcrypt.hash(this.password, 12);
+    this.password = await bcrypt.hash(this.password, BCRYPT_SALT_ROUNDS);
   }
 });
 

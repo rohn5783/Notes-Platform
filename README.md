@@ -169,6 +169,7 @@ All routes are under `/api`. Authentication uses an HTTP-only cookie; buyer and 
 | Endpoint | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/ping` | Public | Application liveness response. |
+| `GET /api/health` | Public | Lightweight warm-up response; does not query MongoDB. |
 | `GET /health/live` | Public | Liveness probe. |
 | `GET /health/ready` | Public | MongoDB readiness status. |
 | `GET /api/config/public` | Public | Google client ID and optional support number. |

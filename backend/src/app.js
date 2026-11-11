@@ -36,6 +36,7 @@ const limiter = createApiRateLimit("global-api", {
 });
 
 app.get("/health/live", (_req, res) => res.status(200).json({ status: "ok" }));
+app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
 app.get("/health/ready", (_req, res) => {
   const databaseReady = mongoose.connection.readyState === 1;
   return res.status(databaseReady ? 200 : 503).json({

@@ -10,7 +10,10 @@ export default async function connectDB() {
     throw new Error("MONGO_URI is not configured");
   }
 
-  await mongoose.connect(process.env.MONGO_URI);
+  await mongoose.connect(process.env.MONGO_URI, {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 5000,
+  });
   // Older accounts predate roles and should retain normal buyer access.
   await User.collection.updateMany(
     { role: { $exists: false } },

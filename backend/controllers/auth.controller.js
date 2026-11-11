@@ -1,8 +1,9 @@
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { performance } from "node:perf_hooks";
 import { OAuth2Client } from "google-auth-library";
-import User from "../model/user.model.js";
+import User, { BCRYPT_SALT_ROUNDS } from "../model/user.model.js";
 import { sendMail, sendVerificationMail } from "../config/mailer.js";
 
 const tokenLifetime = "1d";
@@ -15,16 +16,19 @@ const cookieOptions = () => ({
   path: "/",
 });
 
-function createToken(user) {
+function createToken(user, onSigned) {
   if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not configured");
   }
 
-  return jwt.sign(
+  const startedAt = performance.now();
+  const token = jwt.sign(
     { userId: user._id.toString(), tokenVersion: user.tokenVersion ?? 0 },
     process.env.JWT_SECRET,
     { expiresIn: tokenLifetime },
   );
+  onSigned?.(performance.now() - startedAt);
+  return token;
 }
 
 function publicUser(user) {
@@ -122,8 +126,8 @@ async function promoteConfiguredSeller(user, email) {
   await user.save();
 }
 
-function startSession(user, res) {
-  const token = createToken(user);
+function startSession(user, res, onTokenSigned) {
+  const token = createToken(user, onTokenSigned);
   res.cookie("token", token, {
     ...cookieOptions(),
     maxAge: 24 * 60 * 60 * 1000,
@@ -265,26 +269,53 @@ export async function login(req, res) {
       .json({ success: false, message: "Email and password are required." });
   }
 
+  const timings = { dbQueryMs: null, bcryptCompareMs: null, jwtSignMs: null };
+  const logTimings = () => {
+    console.info(JSON.stringify({ event: "auth_login_timing", ...timings }));
+  };
+
   try {
-    const user = await User.findOne({ email }).select("+password +tokenVersion");
-    if (!user || !(await user.comparePassword(password))) {
+    const queryStartedAt = performance.now();
+    const user = await User.findOne({ email })
+      .select("_id username displayName email role emailVerified password tokenVersion")
+      .lean();
+    timings.dbQueryMs = Number((performance.now() - queryStartedAt).toFixed(2));
+    if (!user) {
+      logTimings();
       return res
         .status(401)
         .json({ success: false, message: "Invalid email or password." });
     }
+
+    const compareStartedAt = performance.now();
+    const passwordMatches = await bcrypt.compare(password, user.password);
+    timings.bcryptCompareMs = Number((performance.now() - compareStartedAt).toFixed(2));
+    if (!passwordMatches) {
+      logTimings();
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid email or password." });
+    }
+
     if (user.emailVerified !== true) {
+      logTimings();
       return res.status(403).json({
         success: false,
         code: "EMAIL_VERIFICATION_REQUIRED",
         message: "Verify your email address before signing in.",
       });
     }
+    const session = startSession(user, res, (durationMs) => {
+      timings.jwtSignMs = Number(durationMs.toFixed(2));
+    });
+    logTimings();
     return res.status(200).json({
       success: true,
       message: "Login successful.",
-      ...startSession(user, res),
+      ...session,
     });
   } catch (error) {
+    logTimings();
     console.error("Login failed:", error);
     return res
       .status(500)
@@ -619,7 +650,7 @@ export async function resetPasswordHandler(req, res) {
       });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
     const result = await User.updateOne(
       {
         _id: user._id,
