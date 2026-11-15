@@ -33,8 +33,7 @@ function PrivateRoute({ children, role }) {
 }
 
 function GuestRoute({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return null;
+  const { user } = useAuth();
   return user ? (
     <Navigate to={user.role === "seller" ? "/seller" : "/"} replace />
   ) : (
