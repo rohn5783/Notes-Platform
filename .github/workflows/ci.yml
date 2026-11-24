@@ -26,6 +26,8 @@ jobs:
         run: npm ci --prefix frontend
       - name: Run backend tests
         run: npm test --prefix backend
+      - name: Build backend TypeScript
+        run: npm run build --prefix backend
       - name: Run frontend tests
         run: npm test --prefix frontend
       - name: Lint frontend

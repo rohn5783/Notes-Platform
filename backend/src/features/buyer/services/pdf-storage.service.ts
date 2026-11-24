@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import cloudinary from "../config/cloudinary.js";
+import cloudinary from "../../../config/cloudinary.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 const remotePdfTimeoutMs = 25_000;
@@ -20,7 +20,7 @@ async function fetchRemotePdfBuffer(url, storageName) {
     return buffer;
   } catch (error) {
     if (error.name === "AbortError") {
-      const timeoutError = new Error(`${storageName} PDF fetch timed out.`);
+      const timeoutError = new Error(`${storageName} PDF fetch timed out.`) as Error & { code?: string };
       timeoutError.code = "PDF_STORAGE_TIMEOUT";
       throw timeoutError;
     }

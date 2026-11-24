@@ -1,8 +1,9 @@
+import type { ApiRequest, ApiReply } from "../../types/api.js";
 import mongoose from "mongoose";
-import Note from "../model/note.model.js";
-import Order from "../model/order.model.js";
-import { fetchOriginalPdfBuffer } from "../services/pdf-storage.service.js";
-import { applyBuyerWatermark } from "../services/watermark.service.js";
+import Note from "../notes/note.model.js";
+import Order from "../orders/order.model.js";
+import { fetchOriginalPdfBuffer } from "./services/pdf-storage.service.js";
+import { applyBuyerWatermark } from "./services/watermark.service.js";
 
 /**
  * Controller: Handles secure delivery of watermarked PDFs for paid buyers.
@@ -16,12 +17,12 @@ import { applyBuyerWatermark } from "../services/watermark.service.js";
  * - Flattens the PDF in memory without writing temp files to disk.
  * - Streams/sends the raw binary back to the client with inline headers.
  */
-export async function getOfflineWatermarkedPdf(req, res) {
+export async function getOfflineWatermarkedPdf(req: ApiRequest, res: ApiReply) {
   const { noteId } = req.params;
 
   // 1. Validate Note ID format
   if (!mongoose.isValidObjectId(noteId)) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "Invalid Note ID provided.",
     });
@@ -32,7 +33,7 @@ export async function getOfflineWatermarkedPdf(req, res) {
   const buyerId = req.userId || req.user?.id;
 
   if (!buyerEmail || !buyerId) {
-    return res.status(401).json({
+    return res.code(401).send({
       success: false,
       message: "Authentication is required. User email was not resolved.",
     });
@@ -45,7 +46,7 @@ export async function getOfflineWatermarkedPdf(req, res) {
       .lean();
 
     if (!note) {
-      return res.status(404).json({
+      return res.code(404).send({
         success: false,
         message: "Note not found or is no longer published.",
       });
@@ -66,7 +67,7 @@ export async function getOfflineWatermarkedPdf(req, res) {
     }
 
     if (!authorized) {
-      return res.status(403).json({
+      return res.code(403).send({
         success: false,
         message: "Access forbidden. A completed purchase is required to download this note for offline reading.",
       });
@@ -78,7 +79,7 @@ export async function getOfflineWatermarkedPdf(req, res) {
       originalPdfBuffer = await fetchOriginalPdfBuffer(note);
     } catch (fetchError) {
       console.error(`[OfflineDelivery] Failed to fetch PDF for note ${noteId}:`, fetchError.message);
-      return res.status(fetchError.code === "PDF_STORAGE_TIMEOUT" ? 504 : 502).json({
+      return res.code(fetchError.code === "PDF_STORAGE_TIMEOUT" ? 504 : 502).send({
         success: false,
         message: fetchError.code === "PDF_STORAGE_TIMEOUT"
           ? "The PDF storage took too long to respond. Please retry."
@@ -87,7 +88,7 @@ export async function getOfflineWatermarkedPdf(req, res) {
     }
 
     if (!originalPdfBuffer || originalPdfBuffer.length === 0) {
-      return res.status(404).json({
+      return res.code(404).send({
         success: false,
         message: "The requested PDF document file is empty or missing.",
       });
@@ -101,19 +102,19 @@ export async function getOfflineWatermarkedPdf(req, res) {
     // - Content-Disposition: inline (instructs browser not to trigger "Save As" file download)
     // - Cache-Control: private, no-store (prevents browser/proxies from caching raw PDF to disk)
     // - X-Content-Type-Options: nosniff
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="note-${noteId}-preview.pdf"`);
-    res.setHeader("Content-Length", watermarkedBuffer.length);
-    res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Expires", "0");
-    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.header("Content-Type", "application/pdf");
+    res.header("Content-Disposition", `inline; filename="note-${noteId}-preview.pdf"`);
+    res.header("Content-Length", watermarkedBuffer.length);
+    res.header("Cache-Control", "private, no-cache, no-store, must-revalidate");
+    res.header("Pragma", "no-cache");
+    res.header("Expires", "0");
+    res.header("X-Content-Type-Options", "nosniff");
 
     // 8. Send the in-memory watermarked PDF buffer directly to the client
-    return res.end(watermarkedBuffer);
+    return res.send(watermarkedBuffer);
   } catch (error) {
     console.error(`[OfflineDelivery] Error generating watermarked PDF for note ${noteId}:`, error);
-    return res.status(500).json({
+    return res.code(500).send({
       success: false,
       message: "An internal error occurred while watermarking and preparing your document.",
     });

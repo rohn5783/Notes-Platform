@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import Razorpay from "razorpay";
-import { createVerificationToken } from "../controllers/auth.controller.js";
-import { verifyRazorpayCheckoutSignature, verifyRazorpayWebhookSignature } from "../config/razorpay.js";
+import { createVerificationToken } from "../src/features/auth/auth.controller.js";
+import { verifyRazorpayCheckoutSignature, verifyRazorpayWebhookSignature } from "../src/config/razorpay.js";
 
 process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-for-hmac";
 process.env.NODE_ENV = "test";
@@ -26,12 +25,12 @@ const {
   reconcilePendingOrders,
   recordCapturedPayment,
   recordFailedPayment,
-} = await import("../controllers/buyer.controller.js");
+} = await import("../src/features/buyer/buyer.controller.js");
 const { default: app } = await import("../src/app.js");
-const { default: User } = await import("../model/user.model.js");
-const { default: Note } = await import("../model/note.model.js");
-const { default: Order } = await import("../model/order.model.js");
-const { default: Payment } = await import("../model/payment.model.js");
+const { default: User } = await import("../src/features/auth/user.model.js");
+const { default: Note } = await import("../src/features/notes/note.model.js");
+const { default: Order } = await import("../src/features/orders/order.model.js");
+const { default: Payment } = await import("../src/features/orders/payment.model.js");
 const { v2: cloudinary } = await import("cloudinary");
 
 const users = new Map([
@@ -63,7 +62,6 @@ const users = new Map([
 
 const originalFindById = User.findById;
 const originalFindOne = User.findOne;
-let server;
 let baseUrl;
 
 before(async () => {
@@ -71,22 +69,13 @@ before(async () => {
     select: async () => users.get(String(id)) ?? null,
   });
 
-  server = createServer(app);
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
+  baseUrl = await app.listen({ port: 0, host: "127.0.0.1" });
 });
 
 after(async () => {
   User.findById = originalFindById;
   User.findOne = originalFindOne;
-  if (server?.listening) {
-    await new Promise((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
+  await app.close();
 });
 
 function tokenFor(userId, tokenVersion = 0) {

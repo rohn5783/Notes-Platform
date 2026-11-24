@@ -1,10 +1,10 @@
 import dotenv from "dotenv";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import mongoose from "mongoose";
-import User from "../model/user.model.js";
-import connectDB from "../config/notes.database.js";
+import User from "../src/features/auth/user.model.js";
+import connectDB from "../src/config/notes.database.js";
 
-dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
+dotenv.config({ path: resolve(process.cwd(), ".env") });
 
 const username = process.env.SELLER_USERNAME?.trim() ?? "";
 const email = process.env.SELLER_EMAIL?.trim().toLowerCase() ?? "";

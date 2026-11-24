@@ -1,10 +1,11 @@
+import type { ApiRequest, ApiReply } from "../../types/api.js";
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { performance } from "node:perf_hooks";
 import { OAuth2Client } from "google-auth-library";
-import User, { BCRYPT_SALT_ROUNDS } from "../model/user.model.js";
-import { sendMail, sendVerificationMail } from "../config/mailer.js";
+import User, { BCRYPT_SALT_ROUNDS } from "./user.model.js";
+import { sendMail, sendVerificationMail } from "../../config/mailer.js";
 
 const tokenLifetime = "1d";
 const verificationLifetimeMs = 30 * 60 * 1000;
@@ -12,7 +13,7 @@ const verificationCooldownMs = 60 * 1000;
 const cookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
+  sameSite: "lax" as const,
   path: "/",
 });
 
@@ -126,9 +127,9 @@ async function promoteConfiguredSeller(user, email) {
   await user.save();
 }
 
-function startSession(user, res, onTokenSigned) {
+function startSession(user, res, onTokenSigned = undefined) {
   const token = createToken(user, onTokenSigned);
-  res.cookie("token", token, {
+  res.setCookie("token", token, {
     ...cookieOptions(),
     maxAge: 24 * 60 * 60 * 1000,
   });
@@ -140,7 +141,7 @@ function startSession(user, res, onTokenSigned) {
 function hasJwtSecret(res) {
   if (process.env.JWT_SECRET) return true;
 
-  res.status(503).json({
+  res.code(503).send({
     success: false,
     message:
       "Authentication is not configured. Set JWT_SECRET before using auth endpoints.",
@@ -148,7 +149,7 @@ function hasJwtSecret(res) {
   return false;
 }
 
-export async function register(req, res) {
+export async function register(req: ApiRequest, res: ApiReply) {
   if (!hasJwtSecret(res)) return;
 
   const username =
@@ -161,14 +162,14 @@ export async function register(req, res) {
     typeof req.body.password === "string" ? req.body.password : "";
   const requestedRole = req.body.role ?? "buyer";
   if (requestedRole !== "buyer" && requestedRole !== "seller") {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "Choose a valid account type.",
     });
   }
 
   if (requestedRole === "seller") {
-    return res.status(403).json({
+    return res.code(403).send({
       success: false,
       message:
         "Seller accounts can only be created by signing up with the configured Google account.",
@@ -176,7 +177,7 @@ export async function register(req, res) {
   }
 
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message:
         "Username must be 3-30 characters using letters, numbers, or underscores.",
@@ -185,17 +186,17 @@ export async function register(req, res) {
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
     return res
       .status(400)
-      .json({ success: false, message: "Enter a valid email address." });
+      .send({ success: false, message: "Enter a valid email address." });
   }
   if (password.length < 8 || password.length > 128) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "Password must be between 8 and 128 characters.",
     });
   }
   try {
     if (requestedRole === "seller" && (await User.exists({ role: "seller" }))) {
-      return res.status(409).json({
+      return res.code(409).send({
         success: false,
         message: "A seller account has already been created.",
       });
@@ -205,7 +206,7 @@ export async function register(req, res) {
       $or: [{ username }, { email }],
     });
     if (existingUser) {
-      return res.status(409).json({
+      return res.code(409).send({
         success: false,
         message: "User already registered.",
       });
@@ -219,7 +220,7 @@ export async function register(req, res) {
       emailVerified: false,
     });
     const verificationEmailSent = await issueVerificationEmail(user);
-    return res.status(201).json({
+    return res.code(201).send({
       success: true,
       code: "EMAIL_VERIFICATION_REQUIRED",
       message: verificationEmailSent
@@ -231,12 +232,12 @@ export async function register(req, res) {
   } catch (error) {
     if (error?.code === 11000) {
       if (error.keyPattern?.role) {
-        return res.status(409).json({
+        return res.code(409).send({
           success: false,
           message: "A seller account has already been created.",
         });
       }
-      return res.status(409).json({
+      return res.code(409).send({
         success: false,
         message: "User already registered.",
       });
@@ -244,16 +245,16 @@ export async function register(req, res) {
     if (error?.name === "ValidationError") {
       return res
         .status(400)
-        .json({ success: false, message: "The account details are invalid." });
+        .send({ success: false, message: "The account details are invalid." });
     }
     console.error("Registration failed:", error);
     return res
       .status(500)
-      .json({ success: false, message: "Unable to create account." });
+      .send({ success: false, message: "Unable to create account." });
   }
 }
 
-export async function login(req, res) {
+export async function login(req: ApiRequest, res: ApiReply) {
   if (!hasJwtSecret(res)) return;
 
   const email =
@@ -266,7 +267,7 @@ export async function login(req, res) {
   if (!email || !password) {
     return res
       .status(400)
-      .json({ success: false, message: "Email and password are required." });
+      .send({ success: false, message: "Email and password are required." });
   }
 
   const timings = { dbQueryMs: null, bcryptCompareMs: null, jwtSignMs: null };
@@ -284,7 +285,7 @@ export async function login(req, res) {
       logTimings();
       return res
         .status(401)
-        .json({ success: false, message: "Invalid email or password." });
+        .send({ success: false, message: "Invalid email or password." });
     }
 
     const compareStartedAt = performance.now();
@@ -294,12 +295,12 @@ export async function login(req, res) {
       logTimings();
       return res
         .status(401)
-        .json({ success: false, message: "Invalid email or password." });
+        .send({ success: false, message: "Invalid email or password." });
     }
 
     if (user.emailVerified !== true) {
       logTimings();
-      return res.status(403).json({
+      return res.code(403).send({
         success: false,
         code: "EMAIL_VERIFICATION_REQUIRED",
         message: "Verify your email address before signing in.",
@@ -309,7 +310,7 @@ export async function login(req, res) {
       timings.jwtSignMs = Number(durationMs.toFixed(2));
     });
     logTimings();
-    return res.status(200).json({
+    return res.code(200).send({
       success: true,
       message: "Login successful.",
       ...session,
@@ -319,16 +320,16 @@ export async function login(req, res) {
     console.error("Login failed:", error);
     return res
       .status(500)
-      .json({ success: false, message: "Unable to log in." });
+      .send({ success: false, message: "Unable to log in." });
   }
 }
 
-export async function googleLogin(req, res) {
+export async function googleLogin(req: ApiRequest, res: ApiReply) {
   if (!hasJwtSecret(res)) return;
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) {
-    return res.status(503).json({
+    return res.code(503).send({
       success: false,
       message: "Google sign-in is not configured.",
     });
@@ -337,7 +338,7 @@ export async function googleLogin(req, res) {
   const credential =
     typeof req.body.credential === "string" ? req.body.credential : "";
   if (!credential || credential.length > 8192) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "A valid Google credential is required.",
     });
@@ -361,7 +362,7 @@ export async function googleLogin(req, res) {
       !/^\S+@\S+\.\S+$/.test(email) ||
       profile.email_verified !== true
     ) {
-      return res.status(401).json({
+      return res.code(401).send({
         success: false,
         message: "Google could not verify this account.",
       });
@@ -376,7 +377,7 @@ export async function googleLogin(req, res) {
       user = await User.findOne({ email }).select("+googleId +tokenVersion");
       if (user) {
         if (user.googleId && user.googleId !== googleId) {
-          return res.status(409).json({
+          return res.code(409).send({
             success: false,
             message: "This email is linked to a different Google account.",
           });
@@ -416,14 +417,14 @@ export async function googleLogin(req, res) {
 
     await promoteConfiguredSeller(user, email);
 
-    return res.status(200).json({
+    return res.code(200).send({
       success: true,
       message: "Google sign-in successful.",
       ...startSession(user, res),
     });
   } catch (error) {
     if (error?.code === "SELLER_EXISTS") {
-      return res.status(409).json({
+      return res.code(409).send({
         success: false,
         message: error.message,
       });
@@ -436,7 +437,7 @@ export async function googleLogin(req, res) {
         }).select("+googleId +tokenVersion");
         if (user) {
           if (user.googleId && user.googleId !== verifiedGoogleId) {
-            return res.status(409).json({
+            return res.code(409).send({
               success: false,
               message: "This email is linked to a different Google account.",
             });
@@ -449,14 +450,14 @@ export async function googleLogin(req, res) {
             await promoteConfiguredSeller(user, verifiedEmail);
           } catch (promotionError) {
             if (promotionError?.code === "SELLER_EXISTS") {
-              return res.status(409).json({
+              return res.code(409).send({
                 success: false,
                 message: promotionError.message,
               });
             }
             throw promotionError;
           }
-          return res.status(200).json({
+          return res.code(200).send({
             success: true,
             message: "Google sign-in successful.",
             ...startSession(user, res),
@@ -465,47 +466,47 @@ export async function googleLogin(req, res) {
       } catch {
         // Fall through to the generic conflict response.
       }
-      return res.status(409).json({
+      return res.code(409).send({
         success: false,
         message: "This Google account could not be linked. Please try again.",
       });
     }
     console.error("Google sign-in failed:", error?.message);
-    return res.status(401).json({
+    return res.code(401).send({
       success: false,
       message: "Unable to verify Google sign-in. Please try again.",
     });
   }
 }
 
-export function logout(req, res) {
+export function logout(req: ApiRequest, res: ApiReply) {
   res.clearCookie("token", cookieOptions());
-  return res.status(200).json({ success: true, message: "Logout successful." });
+  return res.code(200).send({ success: true, message: "Logout successful." });
 }
 
-export async function getMe(req, res) {
+export async function getMe(req: ApiRequest, res: ApiReply) {
   try {
     const user = await User.findById(req.userId);
     if (!user) {
       res.clearCookie("token", cookieOptions());
       return res
         .status(401)
-        .json({ success: false, message: "User account no longer exists." });
+        .send({ success: false, message: "User account no longer exists." });
     }
 
-    return res.status(200).json({ success: true, user: publicUser(user) });
+    return res.code(200).send({ success: true, user: publicUser(user) });
   } catch (error) {
     console.error("Fetching current user failed:", error);
     return res
       .status(500)
-      .json({ success: false, message: "Unable to fetch account." });
+      .send({ success: false, message: "Unable to fetch account." });
   }
 }
 
-export async function verifyEmail(req, res) {
+export async function verifyEmail(req: ApiRequest, res: ApiReply) {
   const { token } = req.body || {};
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/i.test(token)) {
-    return res.status(400).json({ success: false, message: "The verification link is invalid or has expired." });
+    return res.code(400).send({ success: false, message: "The verification link is invalid or has expired." });
   }
   try {
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -515,19 +516,19 @@ export async function verifyEmail(req, res) {
       { new: true },
     );
     if (!user) {
-      return res.status(400).json({ success: false, message: "The verification link is invalid, expired, or already used." });
+      return res.code(400).send({ success: false, message: "The verification link is invalid, expired, or already used." });
     }
-    return res.json({ success: true, message: "Email verified. You can now sign in." });
+    return res.send({ success: true, message: "Email verified. You can now sign in." });
   } catch (error) {
     console.error("Email verification failed:", error.message);
-    return res.status(500).json({ success: false, message: "Unable to verify this email right now." });
+    return res.code(500).send({ success: false, message: "Unable to verify this email right now." });
   }
 }
 
-export async function resendVerification(req, res) {
+export async function resendVerification(req: ApiRequest, res: ApiReply) {
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
-    return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    return res.code(400).send({ success: false, message: "Enter a valid email address." });
   }
   try {
     const user = await User.findOne({ email }).select("+emailVerificationSentAt");
@@ -540,13 +541,13 @@ export async function resendVerification(req, res) {
   } catch (error) {
     console.error("Verification resend failed:", error.message);
   }
-  return res.status(202).json({
+  return res.code(202).send({
     success: true,
     message: "If an unverified account exists for that email, a verification link will be sent when delivery is available.",
   });
 }
 
-export async function forgotPassword(req, res) {
+export async function forgotPassword(req: ApiRequest, res: ApiReply) {
   const email =
     typeof req.body.email === "string"
       ? req.body.email.trim().toLowerCase()
@@ -555,11 +556,11 @@ export async function forgotPassword(req, res) {
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) {
     return res
       .status(400)
-      .json({ success: false, message: "Enter a valid email address." });
+      .send({ success: false, message: "Enter a valid email address." });
   }
 
   const genericResponse = () =>
-    res.status(202).json({
+    res.code(202).send({
       success: true,
       message:
         "If an account exists for that email address, you will receive a password reset link.",
@@ -613,20 +614,20 @@ export async function forgotPassword(req, res) {
     return genericResponse();
   }
 }
-export async function resetPasswordHandler(req, res) {
+export async function resetPasswordHandler(req: ApiRequest, res: ApiReply) {
   const { token } = req.body;
   const password =
     typeof req.body.password === "string" ? req.body.password : "";
 
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/i.test(token)) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "The reset token is invalid or has expired.",
     });
   }
 
   if (password.length < 8 || password.length > 128) {
-    return res.status(400).json({
+    return res.code(400).send({
       success: false,
       message: "Password must be between 8 and 128 characters.",
     });
@@ -644,7 +645,7 @@ export async function resetPasswordHandler(req, res) {
     }).select("+resetPasswordToken +resetPasswordExpires");
 
     if (!user) {
-      return res.status(400).json({
+      return res.code(400).send({
         success: false,
         message: "The reset token is invalid or has expired.",
       });
@@ -665,7 +666,7 @@ export async function resetPasswordHandler(req, res) {
     );
 
     if (result.modifiedCount !== 1) {
-      return res.status(400).json({
+      return res.code(400).send({
         success: false,
         message: "The reset token is invalid or has expired.",
       });
@@ -673,11 +674,11 @@ export async function resetPasswordHandler(req, res) {
 
     return res
       .status(200)
-      .json({ success: true, message: "Password has been reset successfully." });
+      .send({ success: true, message: "Password has been reset successfully." });
   } catch (error) {
     console.error("Reset-password failed:", error.message);
     return res
       .status(500)
-      .json({ success: false, message: "Unable to reset password." });
+      .send({ success: false, message: "Unable to reset password." });
   }
 }

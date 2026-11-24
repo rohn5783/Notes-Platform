@@ -1,5 +1,40 @@
 # Backend configuration and authentication
 
+## Source layout
+
+Backend code lives in `src/`. Feature-specific routes, controllers, models, and
+services are grouped under `src/features/` (`auth`, `buyer`, `seller`, `notes`,
+`orders`, and `support`). Shared provider setup is in `src/config/`, while
+authentication and rate-limit middleware is in `src/middleware/`. The Fastify
+composition is in `src/app.ts`; `server.ts` loads environment settings, connects
+dependencies, and starts the listener. TypeScript builds to `dist/` before the
+production server starts.
+
+## Docker and Render
+
+The local Docker Compose stack is in `docker/compose.yaml`. It starts the API,
+MongoDB, and Redis; MongoDB and Redis use named volumes and health checks. If
+`backend/.env` does not exist, copy `.env.example` there and set a strong local
+`JWT_SECRET`, `MONGO_URI`, and `REDIS_URL`. Compose passes the values from
+`backend/.env` directly into the API container. They are excluded from the Docker
+image by `.dockerignore`. Then run this from the repository root:
+
+```sh
+docker compose -f backend/docker/compose.yaml up --build
+```
+
+The API is available at `http://localhost:3000`; MongoDB and Redis are published
+only on loopback ports `27017` and `6379`. Override them with `API_PORT`,
+`MONGO_PORT`, and `REDIS_PORT` if those ports are already in use. Stop the stack
+with `docker compose -f backend/docker/compose.yaml down`; add `-v` only when you
+intend to delete the database and Redis volumes.
+
+For Render, deploy the API Dockerfile as a Docker web service with root directory
+`backend`, Dockerfile path `Dockerfile`, Docker context `.`, and health-check path
+`/health/live`. Set `MONGO_URI`, `REDIS_URL`, and other credentials in Render's
+environment settings. Use external or managed datastores there; this Compose
+file is for local development. Do not copy `.env` files into the API image.
+
 See the [project README](../README.md) for full-stack installation, Cloudinary
 and Razorpay setup, API routes, and deployment guidance.
 
@@ -12,8 +47,8 @@ collection has a database-level partial unique index that permits at most one
 seller account, including during concurrent signups.
 
 The actual seller authorization check is server-side and based on the user's
-MongoDB `role` value. In `auth.middleware.js`, the token is verified and the user
-is loaded from the database, then `req.userRole = user.role` is assigned. Seller
+MongoDB `role` value. In `src/middleware/auth.middleware.ts`, the token is
+verified and the user is loaded from the database, then `req.userRole = user.role` is assigned. Seller
 routes are mounted with `authUser` and `requireRole("seller")`, so a user must
 have `role: "seller"` in the database to access `/api/seller/*`. The client can
 never grant seller access by itself because the backend re-checks the database on

@@ -1,6 +1,6 @@
 # Notes Platform
 
-Notes Platform is a marketplace where learners can discover and purchase study notes, and an authorized seller can upload protected PDF materials. The project demonstrates a React application, an Express API, MongoDB persistence, secure file delivery, cookie-based authentication, payment confirmation, and backend tests.
+Notes Platform is a marketplace where learners can discover and purchase study notes, and an authorized seller can upload protected PDF materials. The project demonstrates a React application, a Fastify API written in TypeScript, MongoDB persistence, secure file delivery, cookie-based authentication, payment confirmation, and backend tests.
 
 ## What it solves
 
@@ -20,7 +20,7 @@ Students often need focused material for a subject or exam, while note creators 
 | Area | Technology |
 | --- | --- |
 | Frontend | React 19, React Router, Vite |
-| API | Node.js, Express 5 |
+| API | Node.js, Fastify 5, TypeScript 7 |
 | Database | MongoDB, Mongoose |
 | Cache and rate limits | Redis |
 | Authentication | HTTP-only JWT cookies, Google Identity Services |
@@ -28,10 +28,10 @@ Students often need focused material for a subject or exam, while note creators 
 | PDF storage | Authenticated Cloudinary raw assets |
 | Email | SMTP through Nodemailer |
 
-The browser calls the Express API. The API reads and writes MongoDB, optionally uses Redis for caching and rate limits, sends mail through configured SMTP, asks Razorpay to create and confirm payments, and issues short-lived Cloudinary download links only after authorization checks.
+The browser calls the Fastify API. The API reads and writes MongoDB, optionally uses Redis for caching and rate limits, sends mail through configured SMTP, asks Razorpay to create and confirm payments, and issues short-lived Cloudinary download links only after authorization checks.
 
 ```text
-frontend/src  ->  backend/src + routes/controllers
+frontend/src  ->  backend/src/features
                          |       |       |
                       MongoDB  Redis  external providers
                                       SMTP / Razorpay / Cloudinary
@@ -41,14 +41,14 @@ frontend/src  ->  backend/src + routes/controllers
 
 ```text
 backend/
-  config/       MongoDB, Redis, Razorpay, and email configuration
-  controllers/  authentication, buyer, and seller workflows
-  middleware/   authentication, roles, and rate limiting
-  model/        Mongoose models
-  routes/       API route definitions
-  scripts/      trusted operator utilities
-  test/         Node test-runner API tests
-  server.js     backend entry point
+  src/
+    config/       MongoDB, Redis, Razorpay, and email configuration
+    features/     auth, buyer, seller, notes, orders, and support modules
+    middleware/   authentication, roles, and rate limiting
+    app.ts        Fastify application composition
+  scripts/        trusted operator utilities
+  test/           Node test-runner API tests
+  server.ts       TypeScript backend entry point
 frontend/
   src/api/      frontend API clients
   src/pages/    registration, verification, and dashboards
@@ -145,6 +145,7 @@ Backend, from `backend/`:
 
 ```sh
 npm test
+npm run build
 npm start
 npm run dev
 npm run provision:seller

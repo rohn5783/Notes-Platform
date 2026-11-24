@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import jwt from "jsonwebtoken";
 import { PDFDocument } from "pdf-lib";
-import { applyBuyerWatermark } from "../services/watermark.service.js";
+import { applyBuyerWatermark } from "../src/features/buyer/services/watermark.service.js";
 
 process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-for-hmac";
 process.env.NODE_ENV = "test";
@@ -11,15 +10,14 @@ process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.TRUST_PROXY_HOPS = "0";
 
 const { default: app } = await import("../src/app.js");
-const { default: User } = await import("../model/user.model.js");
-const { default: Note } = await import("../model/note.model.js");
-const { default: Order } = await import("../model/order.model.js");
+const { default: User } = await import("../src/features/auth/user.model.js");
+const { default: Note } = await import("../src/features/notes/note.model.js");
+const { default: Order } = await import("../src/features/orders/order.model.js");
 
 const testBuyerId = "64c000000000000000000001";
 const testSellerId = "64c000000000000000000002";
 const testNoteId = "64c000000000000000000003";
 
-let server;
 let baseUrl;
 
 before(async () => {
@@ -40,16 +38,11 @@ before(async () => {
     },
   });
 
-  server = createServer(app);
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
+  baseUrl = await app.listen({ port: 0, host: "127.0.0.1" });
 });
 
 after(async () => {
-  await new Promise((resolve) => server.close(resolve));
+  await app.close();
 });
 
 function signToken(userId, role = "buyer") {

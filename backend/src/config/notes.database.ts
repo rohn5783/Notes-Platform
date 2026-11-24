@@ -1,9 +1,9 @@
 import mongoose from "mongoose";
-import User from "../model/user.model.js";
-import Note from "../model/note.model.js";
-import Order from "../model/order.model.js";
-import Payment from "../model/payment.model.js";
-import SupportTicket from "../model/support-ticket.model.js";
+import User from "../features/auth/user.model.js";
+import Note from "../features/notes/note.model.js";
+import Order from "../features/orders/order.model.js";
+import Payment from "../features/orders/payment.model.js";
+import SupportTicket from "../features/support/support-ticket.model.js";
 
 export default async function connectDB() {
   if (!process.env.MONGO_URI) {

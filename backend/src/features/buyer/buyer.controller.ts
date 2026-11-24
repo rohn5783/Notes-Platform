@@ -1,25 +1,27 @@
+import type { ApiRequest, ApiReply } from "../../types/api.js";
+import { getHeader } from "../../types/api.js";
 import mongoose from "mongoose";
-import cloudinary, { hasCloudinaryConfig } from "../config/cloudinary.js";
-import Note from "../model/note.model.js";
-import Order from "../model/order.model.js";
-import Payment from "../model/payment.model.js";
-import User from "../model/user.model.js";
-import SupportTicket from "../model/support-ticket.model.js";
+import cloudinary, { hasCloudinaryConfig } from "../../config/cloudinary.js";
+import Note from "../notes/note.model.js";
+import Order from "../orders/order.model.js";
+import Payment from "../orders/payment.model.js";
+import User from "../auth/user.model.js";
+import SupportTicket from "../support/support-ticket.model.js";
 import {
   getCachedJson,
   PUBLISHED_CATALOG_CACHE_KEY,
   PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
   setCachedJson,
-} from "../config/redis.js";
-import { sendSupportMail } from "../config/mailer.js";
+} from "../../config/redis.js";
+import { sendSupportMail } from "../../config/mailer.js";
 import {
   getRazorpayClient,
   hasRazorpayConfig,
   verifyRazorpayCheckoutSignature,
   verifyRazorpayWebhookSignature,
-} from "../config/razorpay.js";
+} from "../../config/razorpay.js";
 
-const fail = (res, status, message) => res.status(status).json({ success: false, message });
+const fail = (res: ApiReply, status: number, message: string) => res.code(status).send({ success: false, message });
 const razorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
 
 function checkoutPayload(order, note) {
@@ -39,9 +41,9 @@ function checkoutPayload(order, note) {
   };
 }
 
-export async function createNoteCheckout(req, res) {
+export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
   const { noteId } = req.params;
-  const idempotencyKey = req.get("Idempotency-Key");
+  const idempotencyKey = getHeader(req, "Idempotency-Key");
   if (!mongoose.isValidObjectId(noteId)) return fail(res, 404, "Note not found.");
   if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
     return fail(res, 400, "A valid checkout request key is required. Please retry.");
@@ -81,7 +83,7 @@ export async function createNoteCheckout(req, res) {
         return fail(res, 409, "This checkout request key has already been used.");
       }
       if (priorRequest.status === "completed") {
-        return res.json({ success: true, purchased: true, orderId: priorRequest._id });
+        return res.send({ success: true, purchased: true, orderId: priorRequest._id });
       }
       if (
         priorRequest.amountPaise !== amountPaise ||
@@ -90,7 +92,7 @@ export async function createNoteCheckout(req, res) {
         return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
       }
       if (priorRequest.razorpayOrderId && priorRequest.checkoutReady) {
-        return res.json(checkoutPayload(priorRequest, note));
+        return res.send(checkoutPayload(priorRequest, note));
       }
       return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
     }
@@ -101,7 +103,7 @@ export async function createNoteCheckout(req, res) {
       status: "completed",
     }).select("_id").lean();
     if (completedPurchase) {
-      return res.json({ success: true, purchased: true, orderId: completedPurchase._id });
+      return res.send({ success: true, purchased: true, orderId: completedPurchase._id });
     }
 
     const activeCheckoutKey = `${req.userId}:${noteId}`;
@@ -119,7 +121,7 @@ export async function createNoteCheckout(req, res) {
         return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
       }
       if (existingCheckout.razorpayOrderId && existingCheckout.checkoutReady) {
-        return res.json(checkoutPayload(existingCheckout, note));
+        return res.send(checkoutPayload(existingCheckout, note));
       }
       return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
     }
@@ -141,7 +143,7 @@ export async function createNoteCheckout(req, res) {
     });
 
     if (amountPaise === 0) {
-      return res.json({ success: true, purchased: true, orderId: order._id });
+      return res.send({ success: true, purchased: true, orderId: order._id });
     }
 
     try {
@@ -163,7 +165,7 @@ export async function createNoteCheckout(req, res) {
       });
       order.checkoutReady = true;
       await order.save();
-      return res.status(201).json(checkoutPayload(order, note));
+      return res.code(201).send(checkoutPayload(order, note));
     } catch (error) {
       console.error("Razorpay order creation failed:", error.message);
       await Payment.deleteOne({ orderId: order._id }).catch(() => {});
@@ -179,7 +181,7 @@ export async function createNoteCheckout(req, res) {
   }
 }
 
-export async function verifyNoteCheckout(req, res) {
+export async function verifyNoteCheckout(req: ApiRequest, res: ApiReply) {
   const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
   if (
     typeof razorpayOrderId !== "string" || !/^order_[a-zA-Z0-9]+$/.test(razorpayOrderId) ||
@@ -196,7 +198,7 @@ export async function verifyNoteCheckout(req, res) {
       .lean();
     if (!order) return fail(res, 404, "Checkout order not found.");
     if (order.status === "completed") {
-      return res.json({ success: true, status: "completed", orderId: order._id });
+      return res.send({ success: true, status: "completed", orderId: order._id });
     }
     if (!verifyRazorpayCheckoutSignature(order.razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
       return fail(res, 400, "Payment signature verification failed.");
@@ -214,7 +216,7 @@ export async function verifyNoteCheckout(req, res) {
 
     if (providerPayment.status === "captured") {
       await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
-      return res.json({ success: true, status: "completed", orderId: order._id });
+      return res.send({ success: true, status: "completed", orderId: order._id });
     }
     if (providerPayment.status === "authorized") {
       providerPayment = await razorpay.payments.capture(
@@ -224,35 +226,36 @@ export async function verifyNoteCheckout(req, res) {
       );
       if (providerPayment.status === "captured") {
         await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
-        return res.json({ success: true, status: "completed", orderId: order._id });
+        return res.send({ success: true, status: "completed", orderId: order._id });
       }
     }
     if (providerPayment.status === "failed") {
       await recordFailedPayment(providerPayment);
-      return res.status(202).json({ success: true, status: "failed", orderId: order._id });
+      return res.code(202).send({ success: true, status: "failed", orderId: order._id });
     }
-    return res.status(202).json({ success: true, status: "pending", orderId: order._id });
+    return res.code(202).send({ success: true, status: "pending", orderId: order._id });
   } catch (error) {
     console.error("Razorpay payment verification failed:", error.message);
     return fail(res, 502, "Unable to confirm payment status yet. Your purchase will update when Razorpay confirms it.");
   }
 }
 
-export async function razorpayWebhook(req, res) {
-  const signature = req.get("x-razorpay-signature");
+export async function razorpayWebhook(req: ApiRequest, res: ApiReply) {
+  const signature = getHeader(req, "x-razorpay-signature");
+  const rawBody = req.rawBody;
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) {
     console.warn("Razorpay webhook ignored because RAZORPAY_WEBHOOK_SECRET is not configured.");
     return fail(res, 503, "Razorpay webhook is not configured.");
   }
-  if (!Buffer.isBuffer(req.body)) {
+  if (!Buffer.isBuffer(rawBody)) {
     return fail(res, 503, "Razorpay webhook is not configured.");
   }
-  if (!verifyRazorpayWebhookSignature(req.body, signature)) {
+  if (!verifyRazorpayWebhookSignature(rawBody, signature)) {
     return fail(res, 400, "Invalid webhook signature.");
   }
 
   try {
-    const event = JSON.parse(req.body.toString("utf8"));
+    const event = JSON.parse(rawBody.toString("utf8"));
     const payment = event?.payload?.payment?.entity;
     if (event.event === "payment.captured" && payment) {
       await recordCapturedPayment(payment);
@@ -271,7 +274,7 @@ export async function razorpayWebhook(req, res) {
     } else if (event.event === "payment.failed" && payment) {
       await recordFailedPayment(payment);
     }
-    return res.status(200).json({ success: true });
+    return res.code(200).send({ success: true });
   } catch (error) {
     console.error("Razorpay webhook processing failed:", error.message);
     return fail(res, 500, "Unable to process webhook event.");
@@ -373,7 +376,7 @@ export async function recordFailedPayment(providerPayment) {
     .select("+providerOrderId +providerReference");
   if (existingPayment?.status === "completed") return;
 
-  const update = {
+  const update: any = {
     sellerId: order.sellerId,
     orderId: order._id,
     buyerId: order.buyerId,
@@ -409,10 +412,10 @@ function publicProfile(user) {
   };
 }
 
-export async function getCatalog(_req, res) {
+export async function getCatalog(_req: ApiRequest, res: ApiReply) {
   try {
     const cachedCatalog = await getCachedJson(PUBLISHED_CATALOG_CACHE_KEY);
-    if (cachedCatalog) return res.json(cachedCatalog);
+    if (cachedCatalog) return res.send(cachedCatalog);
 
     const notes = await Note.find({
       status: "published",
@@ -436,14 +439,14 @@ export async function getCatalog(_req, res) {
       catalog,
       PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
     );
-    return res.json(catalog);
+    return res.send(catalog);
   } catch (error) {
     console.error("Buyer catalog request failed:", error.message);
     return fail(res, 500, "Unable to load available notes.");
   }
 }
 
-export async function getBuyerOrders(req, res) {
+export async function getBuyerOrders(req: ApiRequest, res: ApiReply) {
   try {
     const requestedStatus = req.query.status === undefined ? "all" : req.query.status;
     const allowedStatuses = ["all", "pending", "completed", "cancelled"];
@@ -454,7 +457,7 @@ export async function getBuyerOrders(req, res) {
 
     const requestedPage = Number.parseInt(req.query.page, 10) || 1;
     const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
-    const orderFilter = {
+    const orderFilter: any = {
       buyerId: req.userId,
       ...(requestedStatus === "all" ? {} : { status: requestedStatus }),
     };
@@ -483,7 +486,7 @@ export async function getBuyerOrders(req, res) {
       Order.countDocuments(orderFilter),
       Order.distinct("noteId", { buyerId: req.userId, status: "completed" }),
     ]);
-    return res.json({
+    return res.send({
       success: true,
       orders,
       purchasedNoteIds: completedNoteIds.map((noteId) => noteId.toString()),
@@ -529,7 +532,7 @@ export async function reconcilePendingOrders(buyerId, razorpayClient = getRazorp
   }
 }
 
-export async function downloadPurchasedNote(req, res) {
+export async function downloadPurchasedNote(req: ApiRequest, res: ApiReply) {
   if (!mongoose.isValidObjectId(req.params.noteId)) {
     return fail(res, 404, "Purchased note not found.");
   }
@@ -560,15 +563,15 @@ export async function downloadPurchasedNote(req, res) {
         expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
       },
     );
-    res.set("Cache-Control", "private, no-store");
-    return res.redirect(302, downloadUrl);
+    res.header("Cache-Control", "private, no-store");
+    return res.redirect(downloadUrl, 302);
   } catch (error) {
     console.error("Buyer note download failed:", error.message);
     return fail(res, 500, "Unable to download the note.");
   }
 }
 
-export async function updateBuyerProfile(req, res) {
+export async function updateBuyerProfile(req: ApiRequest, res: ApiReply) {
   const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
   const displayName = typeof req.body.displayName === "string" ? req.body.displayName.trim() : "";
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
@@ -584,7 +587,7 @@ export async function updateBuyerProfile(req, res) {
     user.username = username;
     user.displayName = displayName;
     await user.save();
-    return res.json({ success: true, user: publicProfile(user) });
+    return res.send({ success: true, user: publicProfile(user) });
   } catch (error) {
     if (error?.code === 11000) return fail(res, 409, "That username is already in use.");
     console.error("Buyer profile update failed:", error.message);
@@ -592,7 +595,7 @@ export async function updateBuyerProfile(req, res) {
   }
 }
 
-export async function createBuyerSupportTicket(req, res) {
+export async function createBuyerSupportTicket(req: ApiRequest, res: ApiReply) {
   const subject = typeof req.body.subject === "string" ? req.body.subject.trim() : "";
   const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
   if (!subject || subject.length > 120 || /[\r\n\u0000-\u001f]/.test(subject)) {
@@ -621,7 +624,7 @@ export async function createBuyerSupportTicket(req, res) {
       console.error("Buyer support email delivery failed:", notificationError.message);
     }
 
-    return res.status(201).json({
+    return res.code(201).send({
       success: true,
       ticket: { id: ticket._id, status: ticket.status, createdAt: ticket.createdAt },
       message: notificationSent

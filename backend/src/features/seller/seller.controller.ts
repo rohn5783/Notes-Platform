@@ -1,21 +1,23 @@
+import type { ApiRequest, ApiReply } from "../../types/api.js";
+import { getHeader } from "../../types/api.js";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import mongoose from "mongoose";
-import cloudinary, { hasCloudinaryConfig } from "../config/cloudinary.js";
-import User from "../model/user.model.js";
-import Note from "../model/note.model.js";
-import Order from "../model/order.model.js";
-import Payment from "../model/payment.model.js";
-import SupportTicket from "../model/support-ticket.model.js";
-import { deleteCacheKey, PUBLISHED_CATALOG_CACHE_KEY } from "../config/redis.js";
-import { sendSupportMail } from "../config/mailer.js";
+import cloudinary, { hasCloudinaryConfig } from "../../config/cloudinary.js";
+import User from "../auth/user.model.js";
+import Note from "../notes/note.model.js";
+import Order from "../orders/order.model.js";
+import Payment from "../orders/payment.model.js";
+import SupportTicket from "../support/support-ticket.model.js";
+import { deleteCacheKey, PUBLISHED_CATALOG_CACHE_KEY } from "../../config/redis.js";
+import { sendSupportMail } from "../../config/mailer.js";
 import { PDFDocument } from "pdf-lib";
 
 const maxNoteSize = 10 * 1024 * 1024;
 const maxCoverImageSize = 5 * 1024 * 1024;
 
-const fail = (res, status, message) =>
-  res.status(status).json({ success: false, message });
+const fail = (res: ApiReply, status: number, message: string) =>
+  res.code(status).send({ success: false, message });
 
 function publicProfile(user) {
   return {
@@ -27,7 +29,7 @@ function publicProfile(user) {
   };
 }
 
-function validateNoteFields(body = {}) {
+function validateNoteFields(body: Record<string, any> = {}) {
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   const description =
@@ -68,7 +70,7 @@ function validateNoteFields(body = {}) {
   };
 }
 
-export async function getSellerDashboard(req, res) {
+export async function getSellerDashboard(req: ApiRequest, res: ApiReply) {
   try {
     const sellerId = req.userId;
     const [notes, totalOrders, pendingOrders, completedOrders, paymentTotals] = await Promise.all([
@@ -92,7 +94,7 @@ export async function getSellerDashboard(req, res) {
       ]),
     ]);
 
-    return res.json({
+    return res.send({
       success: true,
       dashboard: {
         noteCount: notes,
@@ -109,21 +111,21 @@ export async function getSellerDashboard(req, res) {
   }
 }
 
-export async function listNotes(req, res) {
+export async function listNotes(req: ApiRequest, res: ApiReply) {
   try {
     const notes = await Note.find({ sellerId: req.userId })
       .select("title subject description pricePaise promoCode discountPercent fileSize demoFileSize demoPageCount coverImageUrl status createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
-    return res.json({ success: true, notes });
+    return res.send({ success: true, notes });
   } catch (error) {
     console.error("Seller notes request failed:", error.message);
     return fail(res, 500, "Unable to load notes.");
   }
 }
 
-export async function createNote(req, res) {
+export async function createNote(req: ApiRequest, res: ApiReply) {
   const validation = validateNoteFields(req.body);
   if (validation.error) return fail(res, 400, validation.error);
 
@@ -133,14 +135,14 @@ export async function createNote(req, res) {
       sellerId: req.userId,
       status: "draft",
     });
-    return res.status(201).json({ success: true, note });
+    return res.code(201).send({ success: true, note });
   } catch (error) {
     console.error("Seller note creation failed:", error.message);
     return fail(res, 500, "Unable to create the note.");
   }
 }
 
-export async function updateNote(req, res) {
+export async function updateNote(req: ApiRequest, res: ApiReply) {
   if (!mongoose.isValidObjectId(req.params.noteId)) {
     return fail(res, 404, "Note not found.");
   }
@@ -168,7 +170,7 @@ export async function updateNote(req, res) {
     Object.assign(note, validation.value);
     await note.save();
     await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
-    return res.json({ success: true, note });
+    return res.send({ success: true, note });
   } catch (error) {
     console.error("Seller note update failed:", error.message);
     return fail(res, 500, "Unable to update the note.");
@@ -191,7 +193,7 @@ function coverImageFormat(buffer) {
   return null;
 }
 
-export async function uploadNoteCover(req, res) {
+export async function uploadNoteCover(req: ApiRequest, res: ApiReply) {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
     return fail(res, 400, "Choose a JPG, PNG, or WebP cover image.");
   }
@@ -207,7 +209,7 @@ export async function uploadNoteCover(req, res) {
     "image/png": "png",
     "image/webp": "webp",
   };
-  const mimeType = req.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const mimeType = getHeader(req, "content-type")?.split(";")[0].trim().toLowerCase();
   const imageFormat = coverImageFormat(req.body);
   if (!imageFormat || formatsByMimeType[mimeType] !== imageFormat) {
     return fail(res, 415, "The cover must be a valid JPG, PNG, or WebP image.");
@@ -225,7 +227,7 @@ export async function uploadNoteCover(req, res) {
     if (!note) return fail(res, 404, "Note not found.");
 
     const publicId = `note-covers/${req.userId}/${crypto.randomUUID()}`;
-    const uploadResult = await new Promise((resolve, reject) => {
+    const uploadResult = await new Promise<any>((resolve, reject) => {
       const cloudinaryStream = cloudinary.uploader.upload_stream(
         {
           resource_type: "image",
@@ -278,7 +280,7 @@ export async function uploadNoteCover(req, res) {
         console.error("Unable to remove replaced cover image:", error.message);
       });
     }
-    return res.json({
+    return res.send({
       success: true,
       coverImageUrl: note.coverImageUrl,
     });
@@ -288,7 +290,7 @@ export async function uploadNoteCover(req, res) {
   }
 }
 
-export async function deleteNoteCover(req, res) {
+export async function deleteNoteCover(req: ApiRequest, res: ApiReply) {
   if (!mongoose.isValidObjectId(req.params.noteId)) {
     return fail(res, 404, "Note not found.");
   }
@@ -317,14 +319,14 @@ export async function deleteNoteCover(req, res) {
     note.coverImagePublicId = null;
     await note.save();
     await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
-    return res.json({ success: true });
+    return res.send({ success: true });
   } catch (error) {
     console.error("Seller cover image removal failed:", error.message);
     return fail(res, 500, "Unable to remove the cover image.");
   }
 }
 
-export async function uploadNoteDemoFile(req, res) {
+export async function uploadNoteDemoFile(req: ApiRequest, res: ApiReply) {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) return fail(res, 400, "Choose a demo PDF to upload.");
   if (!mongoose.isValidObjectId(req.params.noteId)) return fail(res, 404, "Note not found.");
   if (req.body.length > maxNoteSize) return fail(res, 413, "Demo PDFs must be 10 MB or smaller.");
@@ -346,7 +348,7 @@ export async function uploadNoteDemoFile(req, res) {
     if (!note) return fail(res, 404, "Published note not found.");
 
     const publicId = `note-demos/${req.userId}/${crypto.randomUUID()}.pdf`;
-    const uploadResult = await new Promise((resolve, reject) => {
+    const uploadResult = await new Promise<any>((resolve, reject) => {
       const cloudinaryStream = cloudinary.uploader.upload_stream(
         {
           resource_type: "raw",
@@ -381,14 +383,14 @@ export async function uploadNoteDemoFile(req, res) {
         resource_type: "raw", type: "authenticated", invalidate: true,
       }).catch((error) => console.error("Unable to remove replaced demo PDF:", error.message));
     }
-    return res.json({ success: true, demoPageCount: pageCount, demoFileSize: note.demoFileSize });
+    return res.send({ success: true, demoPageCount: pageCount, demoFileSize: note.demoFileSize });
   } catch (error) {
     console.error("Seller demo PDF upload failed:", error.message);
     return fail(res, 500, "Unable to upload the demo PDF.");
   }
 }
 
-export async function uploadNoteFile(req, res) {
+export async function uploadNoteFile(req: ApiRequest, res: ApiReply) {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
     return fail(res, 400, "Choose a PDF file to upload.");
   }
@@ -418,7 +420,7 @@ export async function uploadNoteFile(req, res) {
     }
 
     const publicId = `notes/${req.userId}/${crypto.randomUUID()}.pdf`;
-    const uploadResult = await new Promise((resolve, reject) => {
+    const uploadResult = await new Promise<any>((resolve, reject) => {
       const cloudinaryStream = cloudinary.uploader.upload_stream(
         {
           resource_type: "raw",
@@ -460,7 +462,7 @@ export async function uploadNoteFile(req, res) {
       });
     }
 
-    return res.json({
+    return res.send({
       success: true,
       note: {
         id: note._id,
@@ -475,7 +477,7 @@ export async function uploadNoteFile(req, res) {
   }
 }
 
-export async function deleteNote(req, res) {
+export async function deleteNote(req: ApiRequest, res: ApiReply) {
   if (!mongoose.isValidObjectId(req.params.noteId)) {
     return fail(res, 404, "Note not found.");
   }
@@ -513,7 +515,7 @@ export async function deleteNote(req, res) {
         }).catch((error) => console.error("Unable to remove archived cover image:", error.message));
       }
       await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
-      return res.json({
+      return res.send({
         success: true,
         archived: true,
         message: "Note removed from the marketplace. Existing buyers keep access to their purchase.",
@@ -567,14 +569,14 @@ export async function deleteNote(req, res) {
 
     await Note.deleteOne({ _id: note._id, sellerId: req.userId });
     await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
-    return res.json({ success: true, message: "Note deleted." });
+    return res.send({ success: true, message: "Note deleted." });
   } catch (error) {
     console.error("Seller note deletion failed:", error.message);
     return fail(res, 500, "Unable to delete the note.");
   }
 }
 
-export async function downloadNoteFile(req, res) {
+export async function downloadNoteFile(req: ApiRequest, res: ApiReply) {
   if (!mongoose.isValidObjectId(req.params.noteId)) {
     return fail(res, 404, "Note file not found.");
   }
@@ -597,15 +599,15 @@ export async function downloadNoteFile(req, res) {
         expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
       },
     );
-    res.set("Cache-Control", "private, no-store");
-    return res.redirect(302, downloadUrl);
+    res.header("Cache-Control", "private, no-store");
+    return res.redirect(downloadUrl, 302);
   } catch (error) {
     console.error("Seller note download failed:", error.message);
     return fail(res, 500, "Unable to download the PDF.");
   }
 }
 
-export async function getOrders(req, res) {
+export async function getOrders(req: ApiRequest, res: ApiReply) {
   try {
     const orders = await Order.find({ sellerId: req.userId })
       .sort({ createdAt: -1 })
@@ -613,14 +615,14 @@ export async function getOrders(req, res) {
       .populate("buyerId", "username displayName")
       .populate("noteId", "title")
       .lean();
-    return res.json({ success: true, orders });
+    return res.send({ success: true, orders });
   } catch (error) {
     console.error("Seller orders request failed:", error.message);
     return fail(res, 500, "Unable to load orders.");
   }
 }
 
-export async function getPayments(req, res) {
+export async function getPayments(req: ApiRequest, res: ApiReply) {
   try {
     const sellerId = new mongoose.Types.ObjectId(req.userId);
     const requestedPage = Number.parseInt(req.query.page, 10) || 1;
@@ -660,7 +662,7 @@ export async function getPayments(req, res) {
       Payment.countDocuments({ sellerId: req.userId }),
     ]);
 
-    return res.json({
+    return res.send({
       success: true,
       summary: summary[0] ?? { completedPaise: 0, pendingPaise: 0, transactionCount: 0 },
       payments,
@@ -677,7 +679,7 @@ export async function getPayments(req, res) {
   }
 }
 
-export async function updateProfile(req, res) {
+export async function updateProfile(req: ApiRequest, res: ApiReply) {
   const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
   const displayName = typeof req.body.displayName === "string" ? req.body.displayName.trim() : "";
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
@@ -693,7 +695,7 @@ export async function updateProfile(req, res) {
     user.username = username;
     user.displayName = displayName;
     await user.save();
-    return res.json({ success: true, user: publicProfile(user) });
+    return res.send({ success: true, user: publicProfile(user) });
   } catch (error) {
     if (error?.code === 11000) return fail(res, 409, "That username is already in use.");
     console.error("Seller profile update failed:", error.message);
@@ -701,7 +703,7 @@ export async function updateProfile(req, res) {
   }
 }
 
-export async function createSupportTicket(req, res) {
+export async function createSupportTicket(req: ApiRequest, res: ApiReply) {
   const subject = typeof req.body.subject === "string" ? req.body.subject.trim() : "";
   const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
   if (!subject || subject.length > 120 || /[\r\n\u0000-\u001f]/.test(subject)) {
@@ -727,7 +729,7 @@ export async function createSupportTicket(req, res) {
     } catch (notificationError) {
       console.error("Support email delivery failed:", notificationError.message);
     }
-    return res.status(201).json({
+    return res.code(201).send({
       success: true,
       ticket: { id: ticket._id, status: ticket.status, createdAt: ticket.createdAt },
       message: notificationSent
