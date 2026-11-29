@@ -7,7 +7,13 @@ export type ApiRequest = Omit<FastifyRequest, "params" | "query" | "body"> & {
   userId: string;
   userRole: "buyer" | "seller";
   emailVerified: boolean;
-  user?: { id: string; email: string; role: "buyer" | "seller" };
+  user?: {
+    id: string;
+    email: string;
+    role: "buyer" | "seller";
+    username?: string;
+    displayName?: string;
+  };
   rawBody?: Buffer;
 };
 

@@ -65,9 +65,13 @@ const originalFindOne = User.findOne;
 let baseUrl;
 
 before(async () => {
-  User.findById = (id) => ({
-    select: async () => users.get(String(id)) ?? null,
-  });
+  User.findById = (id) => {
+    const record = users.get(String(id)) ?? null;
+    return {
+      select: async () => record,
+      then: (resolve, reject) => Promise.resolve(record).then(resolve, reject),
+    };
+  };
 
   baseUrl = await app.listen({ port: 0, host: "127.0.0.1" });
 });
@@ -379,6 +383,44 @@ test("login sets an httpOnly session cookie without returning the token", async 
     );
   } finally {
     process.env.NODE_ENV = previousNodeEnv;
+    User.findOne = originalFindOne;
+  }
+});
+
+test("mobile opt-in login returns bearer JWT that authenticates /api/auth/me", async () => {
+  const user = {
+    ...users.get("64c000000000000000000001"),
+    emailVerified: true,
+    password: await bcrypt.hash("correct-password", 4),
+  };
+  User.findOne = () => ({
+    select: () => ({
+      lean: async () => user,
+    }),
+  });
+
+  try {
+    const loginRes = await request("/api/auth/login", {
+      method: "POST",
+      headers: { "X-Client-Type": "mobile" },
+      body: JSON.stringify({
+        email: "buyer@example.com",
+        password: "correct-password",
+      }),
+    });
+    const loginPayload = await loginRes.json();
+    assert.equal(loginRes.status, 200);
+    assert.equal(typeof loginPayload.token, "string");
+    assert.ok(loginPayload.token.length > 20);
+    assert.equal(loginPayload.user.role, "buyer");
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${loginPayload.token}` },
+    });
+    const mePayload = await meRes.json();
+    assert.equal(meRes.status, 200);
+    assert.equal(mePayload.user.email, "buyer@example.com");
+  } finally {
     User.findOne = originalFindOne;
   }
 });

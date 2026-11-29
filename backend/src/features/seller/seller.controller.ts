@@ -9,9 +9,15 @@ import Note from "../notes/note.model.js";
 import Order from "../orders/order.model.js";
 import Payment from "../orders/payment.model.js";
 import SupportTicket from "../support/support-ticket.model.js";
-import { deleteCacheKey, PUBLISHED_CATALOG_CACHE_KEY } from "../../config/redis.js";
 import { sendSupportMail } from "../../config/mailer.js";
 import { PDFDocument } from "pdf-lib";
+import { invalidateUserAuthCache } from "../../middleware/auth.middleware.js";
+import { invalidateCatalogCache } from "../buyer/buyer.controller.js";
+import {
+  invalidateNoteRawPdfCache,
+  warmRawPdfCache,
+} from "../buyer/services/pdf-storage.service.js";
+import { invalidateNoteWatermarkCache } from "../buyer/services/watermark.service.js";
 
 const maxNoteSize = 10 * 1024 * 1024;
 const maxCoverImageSize = 5 * 1024 * 1024;
@@ -73,13 +79,26 @@ function validateNoteFields(body: Record<string, any> = {}) {
 export async function getSellerDashboard(req: ApiRequest, res: ApiReply) {
   try {
     const sellerId = req.userId;
-    const [notes, totalOrders, pendingOrders, completedOrders, paymentTotals] = await Promise.all([
+    const sellerObjectId = new mongoose.Types.ObjectId(sellerId);
+    const [notes, orderTotals, paymentTotals] = await Promise.all([
       Note.countDocuments({ sellerId, status: "published" }),
-      Order.countDocuments({ sellerId }),
-      Order.countDocuments({ sellerId, status: "pending" }),
-      Order.countDocuments({ sellerId, status: "completed" }),
+      Order.aggregate([
+        { $match: { sellerId: sellerObjectId } },
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            pendingOrders: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+            },
+            completedOrders: {
+              $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] },
+            },
+          },
+        },
+      ]),
       Payment.aggregate([
-        { $match: { sellerId: new mongoose.Types.ObjectId(sellerId) } },
+        { $match: { sellerId: sellerObjectId } },
         {
           $group: {
             _id: null,
@@ -98,9 +117,9 @@ export async function getSellerDashboard(req: ApiRequest, res: ApiReply) {
       success: true,
       dashboard: {
         noteCount: notes,
-        pendingOrders,
-        completedOrders,
-        totalOrders,
+        pendingOrders: orderTotals[0]?.pendingOrders ?? 0,
+        completedOrders: orderTotals[0]?.completedOrders ?? 0,
+        totalOrders: orderTotals[0]?.totalOrders ?? 0,
         paidPaise: paymentTotals[0]?.paidPaise ?? 0,
         pendingPaymentPaise: paymentTotals[0]?.pendingPaise ?? 0,
       },
@@ -169,7 +188,7 @@ export async function updateNote(req: ApiRequest, res: ApiReply) {
 
     Object.assign(note, validation.value);
     await note.save();
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await invalidateCatalogCache();
     return res.send({ success: true, note });
   } catch (error) {
     console.error("Seller note update failed:", error.message);
@@ -271,7 +290,7 @@ export async function uploadNoteCover(req: ApiRequest, res: ApiReply) {
       throw error;
     }
 
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await invalidateCatalogCache();
     if (oldPublicId) {
       await cloudinary.uploader.destroy(oldPublicId, {
         resource_type: "image",
@@ -318,7 +337,7 @@ export async function deleteNoteCover(req: ApiRequest, res: ApiReply) {
     note.coverImageUrl = null;
     note.coverImagePublicId = null;
     await note.save();
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await invalidateCatalogCache();
     return res.send({ success: true });
   } catch (error) {
     console.error("Seller cover image removal failed:", error.message);
@@ -377,12 +396,15 @@ export async function uploadNoteDemoFile(req: ApiRequest, res: ApiReply) {
       }).catch(() => {});
       throw error;
     }
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await invalidateCatalogCache();
     if (oldPublicId) {
+      void invalidateNoteRawPdfCache(note._id.toString());
+      void invalidateNoteWatermarkCache(note._id.toString());
       await cloudinary.uploader.destroy(oldPublicId, {
         resource_type: "raw", type: "authenticated", invalidate: true,
       }).catch((error) => console.error("Unable to remove replaced demo PDF:", error.message));
     }
+    void warmRawPdfCache("demo", note._id.toString(), note.demoCloudinaryPublicId, req.body);
     return res.send({ success: true, demoPageCount: pageCount, demoFileSize: note.demoFileSize });
   } catch (error) {
     console.error("Seller demo PDF upload failed:", error.message);
@@ -450,9 +472,11 @@ export async function uploadNoteFile(req: ApiRequest, res: ApiReply) {
       }).catch(() => {});
       throw error;
     }
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await invalidateCatalogCache();
 
     if (oldPublicId) {
+      void invalidateNoteRawPdfCache(note._id.toString());
+      void invalidateNoteWatermarkCache(note._id.toString());
       await cloudinary.uploader.destroy(oldPublicId, {
         resource_type: "raw",
         type: "authenticated",
@@ -461,6 +485,7 @@ export async function uploadNoteFile(req: ApiRequest, res: ApiReply) {
         console.error("Unable to remove replaced Cloudinary note:", error.message);
       });
     }
+    void warmRawPdfCache("note", note._id.toString(), note.cloudinaryPublicId, req.body);
 
     return res.send({
       success: true,
@@ -514,7 +539,11 @@ export async function deleteNote(req: ApiRequest, res: ApiReply) {
           resource_type: "image", invalidate: true,
         }).catch((error) => console.error("Unable to remove archived cover image:", error.message));
       }
-      await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+      await Promise.all([
+        invalidateCatalogCache(),
+        invalidateNoteRawPdfCache(note._id.toString()),
+        invalidateNoteWatermarkCache(note._id.toString()),
+      ]);
       return res.send({
         success: true,
         archived: true,
@@ -568,7 +597,11 @@ export async function deleteNote(req: ApiRequest, res: ApiReply) {
     }
 
     await Note.deleteOne({ _id: note._id, sellerId: req.userId });
-    await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+    await Promise.all([
+      invalidateCatalogCache(),
+      invalidateNoteRawPdfCache(note._id.toString()),
+      invalidateNoteWatermarkCache(note._id.toString()),
+    ]);
     return res.send({ success: true, message: "Note deleted." });
   } catch (error) {
     console.error("Seller note deletion failed:", error.message);
@@ -628,7 +661,7 @@ export async function getPayments(req: ApiRequest, res: ApiReply) {
     const requestedPage = Number.parseInt(req.query.page, 10) || 1;
     const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 1000000)) : 1;
     const pageSize = 50;
-    const [summary, payments, totalCount] = await Promise.all([
+    const [summary, payments] = await Promise.all([
       Payment.aggregate([
         { $match: { sellerId } },
         {
@@ -659,8 +692,9 @@ export async function getPayments(req: ApiRequest, res: ApiReply) {
           ],
         })
         .lean(),
-      Payment.countDocuments({ sellerId: req.userId }),
     ]);
+
+    const totalCount = summary[0]?.transactionCount ?? 0;
 
     return res.send({
       success: true,
@@ -695,6 +729,8 @@ export async function updateProfile(req: ApiRequest, res: ApiReply) {
     user.username = username;
     user.displayName = displayName;
     await user.save();
+    void invalidateUserAuthCache(req.userId);
+    void invalidateCatalogCache();
     return res.send({ success: true, user: publicProfile(user) });
   } catch (error) {
     if (error?.code === 11000) return fail(res, 409, "That username is already in use.");

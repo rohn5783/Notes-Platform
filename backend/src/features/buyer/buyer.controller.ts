@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { ApiRequest, ApiReply } from "../../types/api.js";
 import { getHeader } from "../../types/api.js";
 import mongoose from "mongoose";
@@ -8,10 +9,14 @@ import Payment from "../orders/payment.model.js";
 import User from "../auth/user.model.js";
 import SupportTicket from "../support/support-ticket.model.js";
 import {
-  getCachedJson,
+  acquireRedisLock,
+  claimOnceKey,
+  deleteCacheKey,
+  getCachedString,
   PUBLISHED_CATALOG_CACHE_KEY,
   PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
-  setCachedJson,
+  releaseRedisLock,
+  setCachedString,
 } from "../../config/redis.js";
 import { sendSupportMail } from "../../config/mailer.js";
 import {
@@ -20,9 +25,24 @@ import {
   verifyRazorpayCheckoutSignature,
   verifyRazorpayWebhookSignature,
 } from "../../config/razorpay.js";
+import { invalidateUserAuthCache } from "../../middleware/auth.middleware.js";
+import {
+  cacheBuyerNoteEntitlement,
+  invalidateBuyerNoteEntitlement,
+} from "./notes-download.controller.js";
 
 const fail = (res: ApiReply, status: number, message: string) => res.code(status).send({ success: false, message });
 const razorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
+const STALE_CHECKOUT_TTL_MS = 30 * 60 * 1000;
+const STUCK_UNREADY_CHECKOUT_TTL_MS = 2 * 60 * 1000;
+const CATALOG_L1_TTL_MS = 15_000;
+
+let catalogL1Cache: { json: string; etag: string; expiresAt: number } | null = null;
+
+export async function invalidateCatalogCache(): Promise<void> {
+  catalogL1Cache = null;
+  await deleteCacheKey(PUBLISHED_CATALOG_CACHE_KEY);
+}
 
 function checkoutPayload(order, note) {
   return {
@@ -48,6 +68,9 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
   if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
     return fail(res, 400, "A valid checkout request key is required. Please retry.");
   }
+
+  const checkoutLockKey = `lock:checkout:${req.userId}:${noteId}`;
+  let lockToken: string | null = null;
 
   try {
     const note = await Note.findOne({ _id: noteId, status: "published" })
@@ -75,15 +98,41 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
       ? Math.floor(originalAmountPaise * (100 - note.discountPercent) / 100)
       : originalAmountPaise;
 
-    const priorRequest = await Order.findOne({ buyerId: req.userId, idempotencyKey })
-      .select("+razorpayOrderId +activeCheckoutKey +checkoutReady")
+    if (amountPaise > 0 && amountPaise < 100) {
+      return fail(res, 400, "Payable checkout total must be at least ₹1.00 or free.");
+    }
+    if (amountPaise > 0 && !hasRazorpayConfig()) {
+      return fail(res, 503, "Razorpay checkout is not configured on the server.");
+    }
+
+    lockToken = await acquireRedisLock(checkoutLockKey, 10_000);
+    if (!lockToken) {
+      return fail(res, 409, "A checkout for this note is already being prepared. Please retry.");
+    }
+
+    const activeCheckoutKey = `${req.userId}:${noteId}`;
+    const relatedOrders = await Order.find({
+      buyerId: req.userId,
+      $or: [
+        { idempotencyKey },
+        { noteId, status: "completed" },
+        { activeCheckoutKey, status: "pending" },
+      ],
+    })
+      .select("+razorpayOrderId +activeCheckoutKey +checkoutReady +idempotencyKey createdAt")
       .lean();
+
+    const priorRequest = relatedOrders.find((item) => item.idempotencyKey === idempotencyKey);
     if (priorRequest) {
       if (priorRequest.noteId.toString() !== noteId) {
         return fail(res, 409, "This checkout request key has already been used.");
       }
       if (priorRequest.status === "completed") {
+        void cacheBuyerNoteEntitlement(req.userId, noteId);
         return res.send({ success: true, purchased: true, orderId: priorRequest._id });
+      }
+      if (priorRequest.status === "cancelled") {
+        return fail(res, 409, "This checkout session expired. Please start a new checkout.");
       }
       if (
         priorRequest.amountPaise !== amountPaise ||
@@ -97,37 +146,81 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
       return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
     }
 
-    const completedPurchase = await Order.findOne({
-      buyerId: req.userId,
-      noteId,
-      status: "completed",
-    }).select("_id").lean();
+    const completedPurchase = relatedOrders.find(
+      (item) => item.noteId.toString() === noteId && item.status === "completed",
+    );
     if (completedPurchase) {
+      void cacheBuyerNoteEntitlement(req.userId, noteId);
       return res.send({ success: true, purchased: true, orderId: completedPurchase._id });
     }
 
-    const activeCheckoutKey = `${req.userId}:${noteId}`;
-    const existingCheckout = await Order.findOne({
-      buyerId: req.userId,
-      noteId,
-      status: "pending",
-      activeCheckoutKey,
-    }).select("+razorpayOrderId +activeCheckoutKey +checkoutReady").lean();
+    const existingCheckout = relatedOrders.find(
+      (item) => item.activeCheckoutKey === activeCheckoutKey && item.status === "pending",
+    );
     if (existingCheckout) {
-      if (
+      const amountOrPromoChanged =
         existingCheckout.amountPaise !== amountPaise ||
-        (existingCheckout.promoCode || null) !== (submittedPromoCode || null)
-      ) {
-        return fail(res, 409, "An earlier checkout is still active for this note. Re-enter its original promo code to continue.");
-      }
-      if (existingCheckout.razorpayOrderId && existingCheckout.checkoutReady) {
-        return res.send(checkoutPayload(existingCheckout, note));
-      }
-      return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
-    }
+        (existingCheckout.promoCode || null) !== (submittedPromoCode || null);
+      const ageMs = existingCheckout.createdAt
+        ? Date.now() - new Date(existingCheckout.createdAt).getTime()
+        : 0;
+      const isStale =
+        ageMs > STALE_CHECKOUT_TTL_MS ||
+        (!existingCheckout.checkoutReady && ageMs > STUCK_UNREADY_CHECKOUT_TTL_MS);
 
-    if (amountPaise > 0 && !hasRazorpayConfig()) {
-      return fail(res, 503, "Razorpay checkout is not configured on the server.");
+      if (!amountOrPromoChanged && !isStale) {
+        if (existingCheckout.razorpayOrderId && existingCheckout.checkoutReady) {
+          return res.send(checkoutPayload(existingCheckout, note));
+        }
+        return fail(res, 409, "Your checkout is being prepared. Please retry shortly.");
+      }
+
+      // Verify with Razorpay before replacing a pending order so an already-paid order is never cancelled.
+      if (existingCheckout.razorpayOrderId && hasRazorpayConfig()) {
+        const razorpayClient = getRazorpayClient();
+        try {
+          const payments = await razorpayClient.orders.fetchPayments(existingCheckout.razorpayOrderId);
+          const capturedPayment = payments?.items?.find((payment) => payment.status === "captured");
+          if (capturedPayment?.id) {
+            await fulfillOrder(existingCheckout.razorpayOrderId, capturedPayment.id, capturedPayment);
+            return res.send({ success: true, purchased: true, orderId: existingCheckout._id });
+          }
+          const authorizedPayment = payments?.items?.find(
+            (payment) =>
+              payment.status === "authorized" &&
+              payment.amount === existingCheckout.amountPaise &&
+              payment.currency === "INR",
+          );
+          if (authorizedPayment?.id) {
+            const captured = await razorpayClient.payments.capture(
+              authorizedPayment.id,
+              existingCheckout.amountPaise,
+              "INR",
+            );
+            if (captured.status === "captured") {
+              await fulfillOrder(existingCheckout.razorpayOrderId, captured.id, captured);
+              return res.send({ success: true, purchased: true, orderId: existingCheckout._id });
+            }
+          }
+        } catch (providerCheckError) {
+          console.warn(
+            `Unable to verify stale checkout ${existingCheckout.razorpayOrderId}:`,
+            providerCheckError.message,
+          );
+          return fail(res, 409, "An earlier checkout is still active for this note. Please retry in a moment.");
+        }
+      }
+
+      await Promise.all([
+        Order.updateOne(
+          { _id: existingCheckout._id, status: "pending" },
+          { $set: { status: "cancelled" }, $unset: { activeCheckoutKey: 1 } },
+        ),
+        Payment.updateOne(
+          { orderId: existingCheckout._id, status: "pending" },
+          { $set: { status: "failed" } },
+        ),
+      ]);
     }
 
     const order = await Order.create({
@@ -143,6 +236,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     });
 
     if (amountPaise === 0) {
+      void cacheBuyerNoteEntitlement(req.userId, noteId);
       return res.send({ success: true, purchased: true, orderId: order._id });
     }
 
@@ -151,25 +245,35 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
         amount: amountPaise,
         currency: "INR",
         receipt: order._id.toString(),
-        notes: { orderId: order._id.toString(), noteId: note._id.toString() },
+        notes: {
+          orderId: order._id.toString(),
+          noteId: note._id.toString(),
+          buyerId: String(req.userId),
+        },
       });
+      await Promise.all([
+        Order.updateOne(
+          { _id: order._id },
+          { $set: { razorpayOrderId: razorpayOrder.id, checkoutReady: true } },
+        ),
+        Payment.create({
+          sellerId: note.sellerId,
+          orderId: order._id,
+          buyerId: req.userId,
+          amountPaise,
+          status: "pending",
+          providerOrderId: razorpayOrder.id,
+        }),
+      ]);
       order.razorpayOrderId = razorpayOrder.id;
-      await order.save();
-      await Payment.create({
-        sellerId: note.sellerId,
-        orderId: order._id,
-        buyerId: req.userId,
-        amountPaise,
-        status: "pending",
-        providerOrderId: razorpayOrder.id,
-      });
       order.checkoutReady = true;
-      await order.save();
       return res.code(201).send(checkoutPayload(order, note));
     } catch (error) {
       console.error("Razorpay order creation failed:", error.message);
-      await Payment.deleteOne({ orderId: order._id }).catch(() => {});
-      await Order.deleteOne({ _id: order._id, buyerId: req.userId }).catch(() => {});
+      await Promise.all([
+        Payment.deleteOne({ orderId: order._id }).catch(() => {}),
+        Order.deleteOne({ _id: order._id, buyerId: req.userId }).catch(() => {}),
+      ]);
       return fail(res, 502, "Unable to start checkout. Please try again.");
     }
   } catch (error) {
@@ -178,11 +282,13 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     }
     console.error("Buyer checkout request failed:", error.message);
     return fail(res, 500, "Unable to start checkout.");
+  } finally {
+    await releaseRedisLock(checkoutLockKey, lockToken);
   }
 }
 
 export async function verifyNoteCheckout(req: ApiRequest, res: ApiReply) {
-  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body || {};
   if (
     typeof razorpayOrderId !== "string" || !/^order_[a-zA-Z0-9]+$/.test(razorpayOrderId) ||
     typeof razorpayPaymentId !== "string" || !/^pay_[a-zA-Z0-9]+$/.test(razorpayPaymentId) ||
@@ -198,7 +304,11 @@ export async function verifyNoteCheckout(req: ApiRequest, res: ApiReply) {
       .lean();
     if (!order) return fail(res, 404, "Checkout order not found.");
     if (order.status === "completed") {
+      if (order.noteId) void cacheBuyerNoteEntitlement(req.userId, String(order.noteId));
       return res.send({ success: true, status: "completed", orderId: order._id });
+    }
+    if (order.status === "cancelled") {
+      return fail(res, 409, "This checkout order is no longer active. Please start a new checkout.");
     }
     if (!verifyRazorpayCheckoutSignature(order.razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
       return fail(res, 400, "Payment signature verification failed.");
@@ -215,17 +325,27 @@ export async function verifyNoteCheckout(req: ApiRequest, res: ApiReply) {
     }
 
     if (providerPayment.status === "captured") {
-      await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
+      await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment, order);
       return res.send({ success: true, status: "completed", orderId: order._id });
     }
     if (providerPayment.status === "authorized") {
-      providerPayment = await razorpay.payments.capture(
-        razorpayPaymentId,
-        order.amountPaise,
-        "INR",
-      );
+      try {
+        providerPayment = await razorpay.payments.capture(
+          razorpayPaymentId,
+          order.amountPaise,
+          "INR",
+        );
+      } catch (captureError) {
+        // Concurrent webhook capture can race with client verification; re-check before failing.
+        const latestPayment = await razorpay.payments.fetch(razorpayPaymentId).catch(() => null);
+        if (latestPayment?.status === "captured") {
+          providerPayment = latestPayment;
+        } else {
+          throw captureError;
+        }
+      }
       if (providerPayment.status === "captured") {
-        await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment);
+        await fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment, order);
         return res.send({ success: true, status: "completed", orderId: order._id });
       }
     }
@@ -254,9 +374,21 @@ export async function razorpayWebhook(req: ApiRequest, res: ApiReply) {
     return fail(res, 400, "Invalid webhook signature.");
   }
 
+  const eventId = getHeader(req, "x-razorpay-event-id")?.trim();
+  const dedupKey = eventId && /^[A-Za-z0-9._:-]{6,120}$/.test(eventId)
+    ? `webhook:rzp:${eventId}`
+    : null;
+  if (dedupKey) {
+    const claimed = await claimOnceKey(dedupKey, 24 * 60 * 60);
+    if (!claimed) {
+      return res.code(200).send({ success: true, deduplicated: true });
+    }
+  }
+
   try {
     const event = JSON.parse(rawBody.toString("utf8"));
     const payment = event?.payload?.payment?.entity;
+    const refund = event?.payload?.refund?.entity;
     if (event.event === "payment.captured" && payment) {
       await recordCapturedPayment(payment);
     } else if (event.event === "order.paid") {
@@ -273,9 +405,14 @@ export async function razorpayWebhook(req: ApiRequest, res: ApiReply) {
       await captureAuthorizedPayment(payment);
     } else if (event.event === "payment.failed" && payment) {
       await recordFailedPayment(payment);
+    } else if ((event.event === "payment.refunded" || event.event === "refund.processed") && (payment || refund)) {
+      await recordRefundedPayment(payment, refund);
     }
     return res.code(200).send({ success: true });
   } catch (error) {
+    if (dedupKey) {
+      await deleteCacheKey(dedupKey);
+    }
     console.error("Razorpay webhook processing failed:", error.message);
     return fail(res, 500, "Unable to process webhook event.");
   }
@@ -288,28 +425,41 @@ async function captureAuthorizedPayment(providerPayment) {
   ) return;
   const order = await Order.findOne({ razorpayOrderId: providerPayment.order_id })
     .select("+razorpayOrderId");
-  if (!order || order.amountPaise !== providerPayment.amount) return;
+  if (!order || order.status !== "pending" || order.amountPaise !== providerPayment.amount) return;
 
-  const capturedPayment = await getRazorpayClient().payments.capture(
-    providerPayment.id,
-    order.amountPaise,
-    "INR",
-  );
-  if (capturedPayment.status === "captured") await recordCapturedPayment(capturedPayment);
+  const razorpay = getRazorpayClient();
+  let capturedPayment;
+  try {
+    capturedPayment = await razorpay.payments.capture(
+      providerPayment.id,
+      order.amountPaise,
+      "INR",
+    );
+  } catch (captureError) {
+    const latestPayment = await razorpay.payments.fetch(providerPayment.id).catch(() => null);
+    if (latestPayment?.status === "captured") {
+      capturedPayment = latestPayment;
+    } else {
+      throw captureError;
+    }
+  }
+  if (capturedPayment.status === "captured") {
+    await fulfillOrder(order.razorpayOrderId, capturedPayment.id, capturedPayment, order);
+  }
 }
 
 export async function recordCapturedPayment(providerPayment) {
   return fulfillOrder(providerPayment?.order_id, providerPayment?.id, providerPayment);
 }
 
-export async function fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment = null) {
+export async function fulfillOrder(razorpayOrderId, razorpayPaymentId, providerPayment = null, preloadedOrder = null) {
   if (
     typeof razorpayOrderId !== "string" || typeof razorpayPaymentId !== "string"
   ) return;
 
-  const order = await Order.findOne({ razorpayOrderId })
+  const order = preloadedOrder || await Order.findOne({ razorpayOrderId })
     .select("+razorpayOrderId +razorpayPaymentId +activeCheckoutKey");
-  if (!order || order.status === "completed") return;
+  if (!order || order.status !== "pending") return;
 
   const capturedPayment = providerPayment || await getRazorpayClient().payments.fetch(razorpayPaymentId);
   if (
@@ -356,6 +506,43 @@ export async function fulfillOrder(razorpayOrderId, razorpayPaymentId, providerP
       $unset: { activeCheckoutKey: 1 },
     },
   );
+  if (order.buyerId && order.noteId) {
+    void cacheBuyerNoteEntitlement(String(order.buyerId), String(order.noteId));
+  }
+}
+
+async function recordRefundedPayment(providerPayment, refundEntity = null) {
+  const razorpayOrderId = providerPayment?.order_id;
+  const razorpayPaymentId = providerPayment?.id || refundEntity?.payment_id;
+  if (!razorpayOrderId && !razorpayPaymentId) return;
+
+  const order = await Order.findOne(
+    razorpayOrderId ? { razorpayOrderId } : { razorpayPaymentId },
+  ).select("+razorpayOrderId +razorpayPaymentId");
+  if (!order) return;
+
+  const refundedAmount = Number(
+    providerPayment?.amount_refunded ?? refundEntity?.amount ?? 0,
+  );
+  const isFullRefund =
+    providerPayment?.status === "refunded" ||
+    (order.amountPaise > 0 && refundedAmount >= order.amountPaise);
+  if (!isFullRefund) return;
+
+  await Promise.all([
+    Payment.updateOne(
+      { orderId: order._id },
+      { $set: { status: "refunded" } },
+    ),
+    Order.updateOne(
+      { _id: order._id },
+      { $set: { status: "cancelled" }, $unset: { activeCheckoutKey: 1 } },
+    ),
+  ]);
+
+  if (order.buyerId && order.noteId) {
+    await invalidateBuyerNoteEntitlement(String(order.buyerId), String(order.noteId));
+  }
 }
 
 async function fulfillFromCapturedOrderPayments(razorpayOrderId, razorpayClient = getRazorpayClient()) {
@@ -412,10 +599,41 @@ function publicProfile(user) {
   };
 }
 
-export async function getCatalog(_req: ApiRequest, res: ApiReply) {
+export async function getCatalog(req: ApiRequest, res: ApiReply) {
   try {
-    const cachedCatalog = await getCachedJson(PUBLISHED_CATALOG_CACHE_KEY);
-    if (cachedCatalog) return res.send(cachedCatalog);
+    const useL1 = process.env.NODE_ENV !== "test";
+    const clientEtag = getHeader(req, "if-none-match");
+
+    if (useL1 && catalogL1Cache && catalogL1Cache.expiresAt > Date.now()) {
+      if (clientEtag === catalogL1Cache.etag) {
+        res.headers({ ETag: catalogL1Cache.etag, "Cache-Control": "private, max-age=30, must-revalidate" });
+        return res.code(304).send();
+      }
+      res.headers({
+        "Content-Type": "application/json; charset=utf-8",
+        ETag: catalogL1Cache.etag,
+        "Cache-Control": "private, max-age=30, must-revalidate",
+      });
+      return res.send(catalogL1Cache.json);
+    }
+
+    const cachedCatalogJson = await getCachedString(PUBLISHED_CATALOG_CACHE_KEY);
+    if (cachedCatalogJson) {
+      const etag = `"${crypto.createHash("sha1").update(cachedCatalogJson).digest("hex")}"`;
+      if (useL1) {
+        catalogL1Cache = { json: cachedCatalogJson, etag, expiresAt: Date.now() + CATALOG_L1_TTL_MS };
+      }
+      if (clientEtag === etag) {
+        res.headers({ ETag: etag, "Cache-Control": "private, max-age=30, must-revalidate" });
+        return res.code(304).send();
+      }
+      res.headers({
+        "Content-Type": "application/json; charset=utf-8",
+        ETag: etag,
+        "Cache-Control": "private, max-age=30, must-revalidate",
+      });
+      return res.send(cachedCatalogJson);
+    }
 
     const notes = await Note.find({
       status: "published",
@@ -434,12 +652,27 @@ export async function getCatalog(_req: ApiRequest, res: ApiReply) {
         demoPageCount: demoCloudinaryPublicId ? note.demoPageCount : 0,
       })),
     };
-    await setCachedJson(
+    const serialized = JSON.stringify(catalog);
+    const etag = `"${crypto.createHash("sha1").update(serialized).digest("hex")}"`;
+    if (useL1) {
+      catalogL1Cache = { json: serialized, etag, expiresAt: Date.now() + CATALOG_L1_TTL_MS };
+    }
+    void setCachedString(
       PUBLISHED_CATALOG_CACHE_KEY,
-      catalog,
+      serialized,
       PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
     );
-    return res.send(catalog);
+
+    if (clientEtag === etag) {
+      res.headers({ ETag: etag, "Cache-Control": "private, max-age=30, must-revalidate" });
+      return res.code(304).send();
+    }
+    res.headers({
+      "Content-Type": "application/json; charset=utf-8",
+      ETag: etag,
+      "Cache-Control": "private, max-age=30, must-revalidate",
+    });
+    return res.send(serialized);
   } catch (error) {
     console.error("Buyer catalog request failed:", error.message);
     return fail(res, 500, "Unable to load available notes.");
@@ -462,8 +695,9 @@ export async function getBuyerOrders(req: ApiRequest, res: ApiReply) {
       ...(requestedStatus === "all" ? {} : { status: requestedStatus }),
     };
     const pageSize = 100;
-    const [orders, summary, totalCount, completedNoteIds] = await Promise.all([
+    const [orders, summaryRows, filteredCount] = await Promise.all([
       Order.find(orderFilter)
+        .select("sellerId noteId amountPaise originalAmountPaise promoCode status createdAt updatedAt")
         .sort({ createdAt: -1 })
         .skip((page - 1) * pageSize)
         .limit(pageSize)
@@ -480,17 +714,32 @@ export async function getBuyerOrders(req: ApiRequest, res: ApiReply) {
               $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$amountPaise", 0] },
             },
             orderCount: { $sum: 1 },
+            completedNoteIds: {
+              $addToSet: {
+                $cond: [{ $eq: ["$status", "completed"] }, "$noteId", "$$REMOVE"],
+              },
+            },
           },
         },
       ]),
-      Order.countDocuments(orderFilter),
-      Order.distinct("noteId", { buyerId: req.userId, status: "completed" }),
+      requestedStatus === "all" ? Promise.resolve(null) : Order.countDocuments(orderFilter),
     ]);
+
+    const agg = summaryRows[0];
+    const totalCount = filteredCount ?? agg?.orderCount ?? 0;
+    const summary = agg
+      ? {
+        completedCount: agg.completedCount,
+        totalPaidPaise: agg.totalPaidPaise,
+        orderCount: agg.orderCount,
+      }
+      : { completedCount: 0, totalPaidPaise: 0, orderCount: 0 };
+
     return res.send({
       success: true,
       orders,
-      purchasedNoteIds: completedNoteIds.map((noteId) => noteId.toString()),
-      summary: summary[0] ?? { completedCount: 0, totalPaidPaise: 0, orderCount: 0 },
+      purchasedNoteIds: (agg?.completedNoteIds ?? []).map((noteId) => noteId.toString()),
+      summary,
       pagination: {
         page,
         pageSize,
@@ -513,22 +762,65 @@ export async function reconcilePendingOrders(buyerId, razorpayClient = getRazorp
     createdAt: { $gte: new Date(Date.now() - 48 * 60 * 60 * 1000) },
     razorpayOrderId: { $type: "string" },
   })
-    .select("+razorpayOrderId")
+    .select("+razorpayOrderId createdAt")
     .lean();
 
-  for (const order of recentPendingOrders) {
-    try {
-      const payments = await razorpayClient.orders.fetchPayments(order.razorpayOrderId);
-      const capturedPayment = payments?.items?.find((payment) => payment.status === "captured");
-      if (capturedPayment?.id) {
-        await fulfillOrder(order.razorpayOrderId, capturedPayment.id, capturedPayment);
-      }
-    } catch (error) {
-      console.warn(
-        `Razorpay order reconciliation failed for ${order.razorpayOrderId}:`,
-        error.message,
-      );
-    }
+  if (!recentPendingOrders || recentPendingOrders.length === 0) return;
+
+  const candidates = recentPendingOrders
+    .slice()
+    .sort((left, right) => {
+      const leftTime = left.createdAt ? new Date(left.createdAt).getTime() : 0;
+      const rightTime = right.createdAt ? new Date(right.createdAt).getTime() : 0;
+      return rightTime - leftTime;
+    })
+    .slice(0, 10);
+
+  const batchSize = 4;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const batch = candidates.slice(i, i + batchSize);
+    await Promise.allSettled(
+      batch.map(async (order) => {
+        try {
+          const ageMs = order.createdAt
+            ? Date.now() - new Date(order.createdAt).getTime()
+            : 0;
+          const cooldownSeconds = ageMs > 15 * 60 * 1000 ? 120 : 10;
+          const allowed = await claimOnceKey(`reconcile:cd:${order.razorpayOrderId}`, cooldownSeconds);
+          if (!allowed) return;
+
+          const payments = await razorpayClient.orders.fetchPayments(order.razorpayOrderId);
+          const capturedPayment = payments?.items?.find((payment) => payment.status === "captured");
+          if (capturedPayment?.id) {
+            await fulfillOrder(order.razorpayOrderId, capturedPayment.id, capturedPayment);
+            return;
+          }
+
+          const authorizedPayment = payments?.items?.find(
+            (payment) => payment.status === "authorized" && payment.currency === "INR",
+          );
+          if (authorizedPayment?.id && typeof razorpayClient.payments?.capture === "function") {
+            const fullOrder = await Order.findOne({ razorpayOrderId: order.razorpayOrderId })
+              .select("+razorpayOrderId +razorpayPaymentId +activeCheckoutKey");
+            if (fullOrder && fullOrder.status === "pending" && fullOrder.amountPaise === authorizedPayment.amount) {
+              const captured = await razorpayClient.payments.capture(
+                authorizedPayment.id,
+                fullOrder.amountPaise,
+                "INR",
+              );
+              if (captured?.status === "captured") {
+                await fulfillOrder(order.razorpayOrderId, captured.id, captured, fullOrder);
+              }
+            }
+          }
+        } catch (error) {
+          console.warn(
+            `Razorpay order reconciliation failed for ${order.razorpayOrderId}:`,
+            error.message,
+          );
+        }
+      }),
+    );
   }
 }
 
@@ -541,12 +833,16 @@ export async function downloadPurchasedNote(req: ApiRequest, res: ApiReply) {
   }
 
   try {
-    const purchase = await Order.exists({
-      buyerId: req.userId,
-      noteId: req.params.noteId,
-      status: "completed",
-    });
-    if (!purchase) return fail(res, 403, "A completed purchase is required to download this note.");
+    let authorized = (await getCachedString(`entitlement:${req.userId}:${req.params.noteId}`)) === "1";
+    if (!authorized) {
+      const purchase = await Order.exists({
+        buyerId: req.userId,
+        noteId: req.params.noteId,
+        status: "completed",
+      });
+      if (!purchase) return fail(res, 403, "A completed purchase is required to download this note.");
+      void cacheBuyerNoteEntitlement(req.userId, req.params.noteId);
+    }
 
     const note = await Note.findOne({ _id: req.params.noteId, status: { $in: ["published", "archived"] } })
       .select("+cloudinaryPublicId")
@@ -587,6 +883,8 @@ export async function updateBuyerProfile(req: ApiRequest, res: ApiReply) {
     user.username = username;
     user.displayName = displayName;
     await user.save();
+    void invalidateUserAuthCache(req.userId);
+    void invalidateCatalogCache();
     return res.send({ success: true, user: publicProfile(user) });
   } catch (error) {
     if (error?.code === 11000) return fail(res, 409, "That username is already in use.");

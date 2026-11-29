@@ -38,6 +38,10 @@ const orderSchema = new mongoose.Schema(
 );
 
 orderSchema.index({ sellerId: 1, status: 1, createdAt: -1 });
+orderSchema.index({ buyerId: 1, status: 1, createdAt: -1 });
+orderSchema.index({ buyerId: 1, createdAt: -1 });
+orderSchema.index({ buyerId: 1, noteId: 1, status: 1 });
+orderSchema.index({ noteId: 1, status: 1 });
 orderSchema.index(
   { buyerId: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } },

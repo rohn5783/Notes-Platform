@@ -15,6 +15,8 @@ type IncrementCallback = (error: Error | null, result?: { current: number; ttl: 
 
 export class RedisRateLimitStore {
   private readonly fallback = new Map<string, { current: number; expiresAt: number }>();
+  private static readonly maxFallbackEntries = 10_000;
+  private opsSinceSweep = 0;
 
   incr(key: string, callback: IncrementCallback, timeWindow: number): void {
     const client = getRedisClient();
@@ -41,11 +43,28 @@ export class RedisRateLimitStore {
 
   private incrementLocally(key: string, timeWindow: number) {
     const now = Date.now();
+    this.opsSinceSweep += 1;
+    if (this.opsSinceSweep >= 250 || this.fallback.size >= RedisRateLimitStore.maxFallbackEntries) {
+      this.opsSinceSweep = 0;
+      for (const [entryKey, entry] of this.fallback) {
+        if (entry.expiresAt <= now) {
+          this.fallback.delete(entryKey);
+        }
+      }
+      while (this.fallback.size >= RedisRateLimitStore.maxFallbackEntries) {
+        const oldestKey = this.fallback.keys().next().value;
+        if (!oldestKey) break;
+        this.fallback.delete(oldestKey);
+      }
+    }
+
     let entry = this.fallback.get(key);
     if (!entry || entry.expiresAt <= now) {
       entry = { current: 0, expiresAt: now + timeWindow };
     }
     entry.current += 1;
+    // Refresh insertion order for bounded LRU eviction under fallback load.
+    this.fallback.delete(key);
     this.fallback.set(key, entry);
     return { current: entry.current, ttl: Math.max(0, entry.expiresAt - now) };
   }

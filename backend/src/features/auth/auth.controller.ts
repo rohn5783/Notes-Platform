@@ -1,11 +1,12 @@
-import type { ApiRequest, ApiReply } from "../../types/api.js";
+import { getHeader, type ApiRequest, type ApiReply } from "../../types/api.js";
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import { performance } from "node:perf_hooks";
+import mongoose from "mongoose";
 import { OAuth2Client } from "google-auth-library";
-import User, { BCRYPT_SALT_ROUNDS } from "./user.model.js";
+import User, { hashPassword, verifyPassword } from "./user.model.js";
 import { sendMail, sendVerificationMail } from "../../config/mailer.js";
+import { cacheUserAuthSnapshot, invalidateUserAuthCache } from "../../middleware/auth.middleware.js";
 
 const tokenLifetime = "1d";
 const verificationLifetimeMs = 30 * 60 * 1000;
@@ -16,6 +17,24 @@ const cookieOptions = () => ({
   sameSite: "lax" as const,
   path: "/",
 });
+
+let cachedOAuthClient: OAuth2Client | null = null;
+let cachedOAuthClientId = "";
+
+function getGoogleOAuthClient(clientId: string) {
+  if (!cachedOAuthClient || cachedOAuthClientId !== clientId) {
+    cachedOAuthClient = new OAuth2Client(clientId);
+    cachedOAuthClientId = clientId;
+  }
+  return cachedOAuthClient;
+}
+
+let cachedSellerEmailsRaw: string | undefined;
+let cachedSellerEmails: string[] = [];
+
+async function resolveLeanQuery<T = any>(query: any): Promise<T> {
+  return typeof query?.lean === "function" ? await query.lean() : await query;
+}
 
 function createToken(user, onSigned) {
   if (!process.env.JWT_SECRET) {
@@ -61,13 +80,7 @@ function verificationLink(token) {
   return link.toString();
 }
 
-async function issueVerificationEmail(user) {
-  const { token, tokenHash } = createVerificationToken();
-  user.emailVerified = false;
-  user.emailVerificationToken = tokenHash;
-  user.emailVerificationExpires = new Date(Date.now() + verificationLifetimeMs);
-  user.emailVerificationSentAt = new Date();
-  await user.save();
+async function sendIssuedVerificationEmail(user, token: string, tokenHash: string) {
   try {
     await sendVerificationMail({
       to: user.email,
@@ -85,9 +98,25 @@ async function issueVerificationEmail(user) {
   }
 }
 
+async function issueVerificationEmail(user) {
+  const { token, tokenHash } = createVerificationToken();
+  user.emailVerified = false;
+  user.emailVerificationToken = tokenHash;
+  user.emailVerificationExpires = new Date(Date.now() + verificationLifetimeMs);
+  user.emailVerificationSentAt = new Date();
+  await user.save();
+  return sendIssuedVerificationEmail(user, token, tokenHash);
+}
+
 function getConfiguredSellerEmails() {
   const raw = process.env.SELLER_EMAIL ?? "";
-  if (!raw.trim()) return [];
+  if (raw === cachedSellerEmailsRaw) return cachedSellerEmails;
+
+  if (!raw.trim()) {
+    cachedSellerEmailsRaw = raw;
+    cachedSellerEmails = [];
+    return cachedSellerEmails;
+  }
 
   const candidates = [];
 
@@ -106,10 +135,12 @@ function getConfiguredSellerEmails() {
     candidates.push(raw);
   }
 
-  return candidates
+  cachedSellerEmails = candidates
     .flatMap((value) => String(value).split(","))
     .map((value) => value.replace(/^\[|\]|['"]/g, "").trim().toLowerCase())
     .filter(Boolean);
+  cachedSellerEmailsRaw = raw;
+  return cachedSellerEmails;
 }
 
 function isConfiguredSellerEmail(email) {
@@ -127,7 +158,20 @@ async function promoteConfiguredSeller(user, email) {
   await user.save();
 }
 
-function startSession(user, res, onTokenSigned = undefined) {
+function isMobileClient(req: ApiRequest) {
+  return getHeader(req, "x-client-type")?.trim().toLowerCase() === "mobile";
+}
+
+function startSessionForRequest(
+  req: ApiRequest,
+  user,
+  res: ApiReply,
+  onTokenSigned = undefined,
+) {
+  return startSession(user, res, onTokenSigned, isMobileClient(req));
+}
+
+function startSession(user, res, onTokenSigned = undefined, includeBearerToken = false) {
   const token = createToken(user, onTokenSigned);
   res.setCookie("token", token, {
     ...cookieOptions(),
@@ -135,7 +179,9 @@ function startSession(user, res, onTokenSigned = undefined) {
   });
 
   // Keep the credential only in the httpOnly cookie; never expose it to JS.
-  return { user: publicUser(user) };
+  return includeBearerToken
+    ? { user: publicUser(user), token }
+    : { user: publicUser(user) };
 }
 
 function hasJwtSecret(res) {
@@ -202,9 +248,14 @@ export async function register(req: ApiRequest, res: ApiReply) {
       });
     }
 
-    const existingUser = await User.findOne({
+    const existingQuery = User.findOne({
       $or: [{ username }, { email }],
     });
+    const existingUser = await resolveLeanQuery(
+      typeof (existingQuery as any)?.select === "function"
+        ? (existingQuery as any).select("_id")
+        : existingQuery,
+    );
     if (existingUser) {
       return res.code(409).send({
         success: false,
@@ -212,14 +263,18 @@ export async function register(req: ApiRequest, res: ApiReply) {
       });
     }
 
+    const { token, tokenHash } = createVerificationToken();
     const user = await User.create({
       username,
       email,
       password,
       role: requestedRole,
       emailVerified: false,
+      emailVerificationToken: tokenHash,
+      emailVerificationExpires: new Date(Date.now() + verificationLifetimeMs),
+      emailVerificationSentAt: new Date(),
     });
-    const verificationEmailSent = await issueVerificationEmail(user);
+    const verificationEmailSent = await sendIssuedVerificationEmail(user, token, tokenHash);
     return res.code(201).send({
       success: true,
       code: "EMAIL_VERIFICATION_REQUIRED",
@@ -289,7 +344,7 @@ export async function login(req: ApiRequest, res: ApiReply) {
     }
 
     const compareStartedAt = performance.now();
-    const passwordMatches = await bcrypt.compare(password, user.password);
+    const { valid: passwordMatches, needsRehash } = await verifyPassword(password, user.password);
     timings.bcryptCompareMs = Number((performance.now() - compareStartedAt).toFixed(2));
     if (!passwordMatches) {
       logTimings();
@@ -306,9 +361,23 @@ export async function login(req: ApiRequest, res: ApiReply) {
         message: "Verify your email address before signing in.",
       });
     }
-    const session = startSession(user, res, (durationMs) => {
+
+    if (needsRehash && mongoose.connection.readyState === 1) {
+      // Transparently upgrade legacy bcrypt hashes to non-blocking scrypt in the background.
+      void hashPassword(password)
+        .then((upgradedHash) =>
+          User.updateOne(
+            { _id: user._id, password: user.password },
+            { $set: { password: upgradedHash } },
+          ),
+        )
+        .catch(() => {});
+    }
+
+    const session = startSessionForRequest(req, user, res, (durationMs) => {
       timings.jwtSignMs = Number(durationMs.toFixed(2));
     });
+    void cacheUserAuthSnapshot(user);
     logTimings();
     return res.code(200).send({
       success: true,
@@ -347,7 +416,7 @@ export async function googleLogin(req: ApiRequest, res: ApiReply) {
   let verifiedGoogleId = "";
   let verifiedEmail = "";
   try {
-    const ticket = await new OAuth2Client(clientId).verifyIdToken({
+    const ticket = await getGoogleOAuthClient(clientId).verifyIdToken({
       idToken: credential,
       audience: clientId,
     });
@@ -370,39 +439,48 @@ export async function googleLogin(req: ApiRequest, res: ApiReply) {
     verifiedGoogleId = googleId;
     verifiedEmail = email;
 
-    let user = await User.findOne({ googleId }).select(
-      "+googleId +tokenVersion",
-    );
-    if (!user) {
-      user = await User.findOne({ email }).select("+googleId +tokenVersion");
-      if (user) {
-        if (user.googleId && user.googleId !== googleId) {
-          return res.code(409).send({
-            success: false,
-            message: "This email is linked to a different Google account.",
-          });
-        }
-        user.googleId = googleId;
-        await user.save();
-      } else {
-        const localPart = email.split("@")[0];
-        const baseUsername = localPart
-          .replace(/[^a-zA-Z0-9_]/g, "_")
-          .replace(/^_+|_+$/g, "")
-          .slice(0, 17) || "google_user";
-        const username = `${baseUsername}_${crypto.randomBytes(5).toString("hex")}`;
+    const candidates = await User.find({
+      $or: [{ googleId }, { email }],
+    })
+      .select("+googleId +tokenVersion")
+      .limit(2);
 
-        user = await User.create({
-          username,
-          displayName: (profile.name || "").slice(0, 80),
-          email,
-          // The required password is random and never disclosed or used for Google accounts.
-          password: crypto.randomBytes(48).toString("base64url"),
-          googleId,
-          role: isConfiguredSellerEmail(email) ? "seller" : "buyer",
+    let user = candidates.find((entry) => entry.googleId === googleId) ?? null;
+    if (!user) {
+      user = candidates.find((entry) => entry.email === email) ?? null;
+    }
+
+    let needsSave = false;
+    if (user) {
+      if (user.googleId && user.googleId !== googleId) {
+        return res.code(409).send({
+          success: false,
+          message: "This email is linked to a different Google account.",
         });
-        user.tokenVersion = 0;
       }
+      if (!user.googleId) {
+        user.googleId = googleId;
+        needsSave = true;
+      }
+    } else {
+      const localPart = email.split("@")[0];
+      const baseUsername = localPart
+        .replace(/[^a-zA-Z0-9_]/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 17) || "google_user";
+      const username = `${baseUsername}_${crypto.randomBytes(5).toString("hex")}`;
+
+      user = await User.create({
+        username,
+        displayName: (profile.name || "").slice(0, 80),
+        email,
+        // The required password is random and never disclosed or used for Google accounts.
+        password: crypto.randomBytes(48).toString("base64url"),
+        googleId,
+        emailVerified: true,
+        role: isConfiguredSellerEmail(email) ? "seller" : "buyer",
+      });
+      user.tokenVersion = 0;
     }
 
     // Google ID tokens are accepted only after verifyIdToken, and the provider
@@ -412,15 +490,24 @@ export async function googleLogin(req: ApiRequest, res: ApiReply) {
       user.emailVerificationToken = undefined;
       user.emailVerificationExpires = undefined;
       user.emailVerificationSentAt = undefined;
+      needsSave = true;
+    }
+
+    if (isConfiguredSellerEmail(email) && user.role !== "seller") {
+      user.role = "seller";
+      needsSave = true;
+    }
+
+    if (needsSave) {
       await user.save();
     }
 
-    await promoteConfiguredSeller(user, email);
+    void cacheUserAuthSnapshot(user);
 
     return res.code(200).send({
       success: true,
       message: "Google sign-in successful.",
-      ...startSession(user, res),
+      ...startSessionForRequest(req, user, res),
     });
   } catch (error) {
     if (error?.code === "SELLER_EXISTS") {
@@ -457,10 +544,11 @@ export async function googleLogin(req: ApiRequest, res: ApiReply) {
             }
             throw promotionError;
           }
+          void cacheUserAuthSnapshot(user);
           return res.code(200).send({
             success: true,
             message: "Google sign-in successful.",
-            ...startSession(user, res),
+            ...startSessionForRequest(req, user, res),
           });
         }
       } catch {
@@ -486,7 +574,21 @@ export function logout(req: ApiRequest, res: ApiReply) {
 
 export async function getMe(req: ApiRequest, res: ApiReply) {
   try {
-    const user = await User.findById(req.userId);
+    if (req.user?.username) {
+      return res.code(200).send({
+        success: true,
+        user: {
+          id: req.user.id,
+          username: req.user.username,
+          displayName: req.user.displayName || req.user.username,
+          email: req.user.email,
+          role: req.user.role,
+          emailVerified: req.emailVerified === true,
+        },
+      });
+    }
+
+    const user = await resolveLeanQuery(User.findById(req.userId));
     if (!user) {
       res.clearCookie("token", cookieOptions());
       return res
@@ -518,6 +620,7 @@ export async function verifyEmail(req: ApiRequest, res: ApiReply) {
     if (!user) {
       return res.code(400).send({ success: false, message: "The verification link is invalid, expired, or already used." });
     }
+    void invalidateUserAuthCache(user._id?.toString());
     return res.send({ success: true, message: "Email verified. You can now sign in." });
   } catch (error) {
     console.error("Email verification failed:", error.message);
@@ -567,18 +670,23 @@ export async function forgotPassword(req: ApiRequest, res: ApiReply) {
     });
 
   try {
-    const user = await User.findOne({ email });
-    if (!user) return genericResponse();
-
     const rawToken = crypto.randomBytes(32).toString("hex");
     const hashedToken = crypto
       .createHash("sha256")
       .update(rawToken)
       .digest("hex");
 
-    user.resetPasswordToken = hashedToken;
-    user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
-    await user.save();
+    const user = await User.findOneAndUpdate(
+      { email },
+      {
+        $set: {
+          resetPasswordToken: hashedToken,
+          resetPasswordExpires: new Date(Date.now() + 15 * 60 * 1000),
+        },
+      },
+      { projection: "_id username email" },
+    ).lean();
+    if (!user) return genericResponse();
 
     try {
       const configuredAppUrl =
@@ -639,22 +747,9 @@ export async function resetPasswordHandler(req: ApiRequest, res: ApiReply) {
       .update(token)
       .digest("hex");
 
-    const user = await User.findOne({
-      resetPasswordToken: hashedToken,
-      resetPasswordExpires: { $gt: new Date() },
-    }).select("+resetPasswordToken +resetPasswordExpires");
-
-    if (!user) {
-      return res.code(400).send({
-        success: false,
-        message: "The reset token is invalid or has expired.",
-      });
-    }
-
-    const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
-    const result = await User.updateOne(
+    const passwordHash = await hashPassword(password);
+    const updatedUser = await User.findOneAndUpdate(
       {
-        _id: user._id,
         resetPasswordToken: hashedToken,
         resetPasswordExpires: { $gt: new Date() },
       },
@@ -663,14 +758,17 @@ export async function resetPasswordHandler(req: ApiRequest, res: ApiReply) {
         $unset: { resetPasswordToken: 1, resetPasswordExpires: 1 },
         $inc: { tokenVersion: 1 },
       },
-    );
+      { new: true, projection: "_id" },
+    ).lean();
 
-    if (result.modifiedCount !== 1) {
+    if (!updatedUser) {
       return res.code(400).send({
         success: false,
         message: "The reset token is invalid or has expired.",
       });
     }
+
+    void invalidateUserAuthCache(updatedUser._id.toString());
 
     return res
       .status(200)

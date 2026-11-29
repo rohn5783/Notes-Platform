@@ -34,5 +34,7 @@ const noteSchema = new mongoose.Schema(
 );
 
 noteSchema.index({ sellerId: 1, createdAt: -1 });
+noteSchema.index({ sellerId: 1, status: 1 });
+noteSchema.index({ status: 1, createdAt: -1 });
 
 export default mongoose.model("Note", noteSchema);

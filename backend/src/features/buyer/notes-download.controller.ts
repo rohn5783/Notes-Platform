@@ -1,9 +1,28 @@
-import type { ApiRequest, ApiReply } from "../../types/api.js";
+import { getHeader, type ApiRequest, type ApiReply } from "../../types/api.js";
 import mongoose from "mongoose";
 import Note from "../notes/note.model.js";
 import Order from "../orders/order.model.js";
+import { deleteCacheKey, getCachedString, setCachedString } from "../../config/redis.js";
 import { fetchOriginalPdfBuffer } from "./services/pdf-storage.service.js";
-import { applyBuyerWatermark } from "./services/watermark.service.js";
+import {
+  applyBuyerWatermark,
+  createWatermarkCacheKey,
+  getOrCreateCachedWatermark,
+} from "./services/watermark.service.js";
+
+const ENTITLEMENT_CACHE_TTL_SECONDS = 300;
+
+export function entitlementCacheKey(buyerId: string, noteId: string) {
+  return `entitlement:${buyerId}:${noteId}`;
+}
+
+export async function cacheBuyerNoteEntitlement(buyerId: string, noteId: string): Promise<void> {
+  await setCachedString(entitlementCacheKey(buyerId, noteId), "1", ENTITLEMENT_CACHE_TTL_SECONDS);
+}
+
+export async function invalidateBuyerNoteEntitlement(buyerId: string, noteId: string): Promise<void> {
+  await deleteCacheKey(entitlementCacheKey(buyerId, noteId));
+}
 
 /**
  * Controller: Handles secure delivery of watermarked PDFs for paid buyers.
@@ -40,10 +59,13 @@ export async function getOfflineWatermarkedPdf(req: ApiRequest, res: ApiReply) {
   }
 
   try {
-    // 3. Verify Note existence
-    const note = await Note.findOne({ _id: noteId, status: { $in: ["published", "archived"] } })
-      .select("+cloudinaryPublicId +cloudinaryAssetId")
-      .lean();
+    // 3. Verify Note existence & cached entitlement concurrently
+    const [note, cachedEntitlement] = await Promise.all([
+      Note.findOne({ _id: noteId, status: { $in: ["published", "archived"] } })
+        .select("_id sellerId title subject description updatedAt +cloudinaryPublicId +cloudinaryAssetId")
+        .lean(),
+      getCachedString(entitlementCacheKey(buyerId, noteId)),
+    ]);
 
     if (!note) {
       return res.code(404).send({
@@ -55,15 +77,14 @@ export async function getOfflineWatermarkedPdf(req: ApiRequest, res: ApiReply) {
     // 4. Verify Purchase Status
     // A buyer can download if they completed an order or if they are the seller/owner
     const isOwner = note.sellerId?.toString() === buyerId;
-    let authorized = isOwner;
+    let authorized = isOwner || cachedEntitlement === "1";
 
     if (!authorized) {
-      const completedOrder = await Order.exists({
-        buyerId,
-        noteId,
-        status: "completed",
-      });
+      const completedOrder = await Order.exists({ buyerId, noteId, status: "completed" });
       authorized = Boolean(completedOrder);
+      if (authorized) {
+        void cacheBuyerNoteEntitlement(buyerId, noteId);
+      }
     }
 
     if (!authorized) {
@@ -73,29 +94,49 @@ export async function getOfflineWatermarkedPdf(req: ApiRequest, res: ApiReply) {
       });
     }
 
-    // 5. Fetch Original PDF in Memory (RAM)
-    let originalPdfBuffer;
+    // 5. Reuse the generated buyer-specific PDF for repeat requests. Concurrent
+    // requests for the same buyer and file share one fetch/watermark operation.
+    const fileVersion = note.cloudinaryPublicId || note.updatedAt?.toISOString() || noteId;
+    const cacheKey = createWatermarkCacheKey(noteId, fileVersion, buyerId, buyerEmail);
+    const etag = `"${cacheKey}"`;
+    if (getHeader(req, "if-none-match") === etag) {
+      res.header("ETag", etag);
+      res.header("Cache-Control", "private, no-cache, no-store, must-revalidate");
+      return res.code(304).send();
+    }
+
+    let watermarkedBuffer: Buffer;
     try {
-      originalPdfBuffer = await fetchOriginalPdfBuffer(note);
-    } catch (fetchError) {
-      console.error(`[OfflineDelivery] Failed to fetch PDF for note ${noteId}:`, fetchError.message);
-      return res.code(fetchError.code === "PDF_STORAGE_TIMEOUT" ? 504 : 502).send({
-        success: false,
-        message: fetchError.code === "PDF_STORAGE_TIMEOUT"
-          ? "The PDF storage took too long to respond. Please retry."
-          : "Unable to retrieve the original PDF document from storage.",
+      watermarkedBuffer = await getOrCreateCachedWatermark(cacheKey, async () => {
+        let originalPdfBuffer: Buffer;
+        try {
+          originalPdfBuffer = await fetchOriginalPdfBuffer(note);
+        } catch (fetchError) {
+          console.error(`[OfflineDelivery] Failed to fetch PDF for note ${noteId}:`, fetchError.message);
+          if (!fetchError.code) fetchError.code = "PDF_STORAGE_ERROR";
+          throw fetchError;
+        }
+        if (!originalPdfBuffer || originalPdfBuffer.length === 0) {
+          const missingPdfError = new Error("The requested PDF document file is empty or missing.") as Error & { code?: string };
+          missingPdfError.code = "PDF_EMPTY";
+          throw missingPdfError;
+        }
+        return applyBuyerWatermark(originalPdfBuffer, buyerEmail);
       });
+    } catch (generationError) {
+      if (generationError.code === "PDF_EMPTY") {
+        return res.code(404).send({ success: false, message: generationError.message });
+      }
+      if (generationError.code === "PDF_STORAGE_ERROR" || generationError.code === "PDF_STORAGE_TIMEOUT") {
+        return res.code(generationError.code === "PDF_STORAGE_TIMEOUT" ? 504 : 502).send({
+          success: false,
+          message: generationError.code === "PDF_STORAGE_TIMEOUT"
+            ? "The PDF storage took too long to respond. Please retry."
+            : "Unable to retrieve the original PDF document from storage.",
+        });
+      }
+      throw generationError;
     }
-
-    if (!originalPdfBuffer || originalPdfBuffer.length === 0) {
-      return res.code(404).send({
-        success: false,
-        message: "The requested PDF document file is empty or missing.",
-      });
-    }
-
-    // 6. Dynamically apply watermark on EVERY page using pdf-lib
-    const watermarkedBuffer = await applyBuyerWatermark(originalPdfBuffer, buyerEmail);
 
     // 7. Configure strict security & delivery headers
     // - Content-Type: application/pdf (Raw PDF binary)
@@ -105,6 +146,7 @@ export async function getOfflineWatermarkedPdf(req: ApiRequest, res: ApiReply) {
     res.header("Content-Type", "application/pdf");
     res.header("Content-Disposition", `inline; filename="note-${noteId}-preview.pdf"`);
     res.header("Content-Length", watermarkedBuffer.length);
+    res.header("ETag", etag);
     res.header("Cache-Control", "private, no-cache, no-store, must-revalidate");
     res.header("Pragma", "no-cache");
     res.header("Expires", "0");

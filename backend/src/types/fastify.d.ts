@@ -7,7 +7,13 @@ declare module "fastify" {
     userId: string | null;
     userRole: "buyer" | "seller" | null;
     emailVerified: boolean;
-    user: { id: string; email: string; role: "buyer" | "seller" } | null;
+    user: {
+      id: string;
+      email: string;
+      role: "buyer" | "seller";
+      username?: string;
+      displayName?: string;
+    } | null;
     rawBody?: Buffer;
   }
 }

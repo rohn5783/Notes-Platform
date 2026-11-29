@@ -1,5 +1,7 @@
 import Fastify from "fastify";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import mongoose from "mongoose";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
@@ -10,7 +12,18 @@ import buyerRoutes from "./features/buyer/buyer.routes.js";
 import sellerRoutes from "./features/seller/seller.routes.js";
 import notesRoutes from "./features/notes/notes.routes.js";
 import { razorpayWebhook } from "./features/buyer/buyer.controller.js";
-import { RedisRateLimitStore } from "./middleware/redis-rate-limit.js";
+import { createApiRateLimit, RedisRateLimitStore } from "./middleware/redis-rate-limit.js";
+
+const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
+
+function parseAllowedOrigins(rawOrigin?: string) {
+  const configured = (rawOrigin || "http://localhost:5173")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  return configured.length <= 1 ? configured[0] || "http://localhost:5173" : configured;
+}
 
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
@@ -61,10 +74,47 @@ app.addHook("onRequest", async (request) => {
 
 app.register(helmet);
 app.register(cors, {
-  origin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
+  origin: parseAllowedOrigins(process.env.CLIENT_ORIGIN),
   credentials: true,
 });
 app.register(cookie);
+
+app.addHook("onSend", async (request, reply, payload) => {
+  if (reply.statusCode === 204 || reply.statusCode === 304) return payload;
+  if (reply.hasHeader("content-encoding")) return payload;
+
+  const contentType = String(reply.getHeader("content-type") ?? "");
+  const isCompressible =
+    contentType.includes("application/json") ||
+    contentType.startsWith("text/");
+  if (!isCompressible) return payload;
+
+  const rawBuffer = typeof payload === "string"
+    ? Buffer.from(payload, "utf8")
+    : Buffer.isBuffer(payload)
+      ? payload
+      : null;
+  if (!rawBuffer || rawBuffer.length < 1024) return payload;
+
+  const acceptEncoding = String(request.headers["accept-encoding"] ?? "").toLowerCase();
+  if (acceptEncoding.includes("br")) {
+    const compressed = await brotliAsync(rawBuffer, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+    reply.header("Content-Encoding", "br");
+    reply.header("Vary", "Accept-Encoding");
+    reply.removeHeader("content-length");
+    return compressed;
+  }
+  if (acceptEncoding.includes("gzip")) {
+    const compressed = await gzipAsync(rawBuffer, { level: 6 });
+    reply.header("Content-Encoding", "gzip");
+    reply.header("Vary", "Accept-Encoding");
+    reply.removeHeader("content-length");
+    return compressed;
+  }
+  return payload;
+});
 app.removeContentTypeParser("application/json");
 app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
   const rawBody = Buffer.from(body);
@@ -98,7 +148,9 @@ app.register(rateLimit, {
   timeWindow: 15 * 60 * 1000,
   skipOnError: true,
   store: RedisRateLimitStore,
-  allowList: (request) => request.url === "/api/config/public",
+  allowList: (request) =>
+    request.url === "/api/config/public" ||
+    request.url === "/api/webhooks/razorpay",
   keyGenerator: (request) => `global-api:${request.ip}`,
   errorResponseBuilder: () => ({ success: false, message: "Too many requests. Try again later." }),
 });
@@ -124,7 +176,14 @@ app.get("/api/config/public", async () => {
   };
 });
 
-app.post("/api/webhooks/razorpay", { bodyLimit: 1024 * 1024 }, razorpayWebhook);
+app.post("/api/webhooks/razorpay", {
+  bodyLimit: 1024 * 1024,
+  config: createApiRateLimit("razorpay-webhook", {
+    windowMs: 15 * 60_000,
+    limit: 1000,
+    message: "Too many webhook requests.",
+  }),
+}, razorpayWebhook);
 app.register(authRoutes, { prefix: "/api/auth" });
 app.register(buyerRoutes, { prefix: "/api/buyer" });
 app.register(sellerRoutes, { prefix: "/api/seller" });

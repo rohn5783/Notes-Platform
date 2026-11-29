@@ -34,6 +34,7 @@ const paymentSchema = new mongoose.Schema(
 );
 
 paymentSchema.index({ sellerId: 1, createdAt: -1 });
+paymentSchema.index({ orderId: 1 });
 paymentSchema.index(
   { providerOrderId: 1 },
   { unique: true, partialFilterExpression: { providerOrderId: { $type: "string" } } },
