@@ -10,30 +10,16 @@ composition is in `src/app.ts`; `server.ts` loads environment settings, connects
 dependencies, and starts the listener. TypeScript builds to `dist/` before the
 production server starts.
 
-## Docker and Render
+## Existing Render API
 
-The local Docker Compose stack is in `docker/compose.yaml`. It starts the API,
-MongoDB, and Redis; MongoDB and Redis use named volumes and health checks. If
-`backend/.env` does not exist, copy `.env.example` there and set a strong local
-`JWT_SECRET`, `MONGO_URI`, and `REDIS_URL`. Compose passes the values from
-`backend/.env` directly into the API container. They are excluded from the Docker
-image by `.dockerignore`. Then run this from the repository root:
-
-```sh
-docker compose -f backend/docker/compose.yaml up --build
-```
-
-The API is available at `http://localhost:3000`; MongoDB and Redis are published
-only on loopback ports `27017` and `6379`. Override them with `API_PORT`,
-`MONGO_PORT`, and `REDIS_PORT` if those ports are already in use. Stop the stack
-with `docker compose -f backend/docker/compose.yaml down`; add `-v` only when you
-intend to delete the database and Redis volumes.
-
-For Render, deploy the API Dockerfile as a Docker web service with root directory
-`backend`, Dockerfile path `Dockerfile`, Docker context `.`, and health-check path
-`/health/live`. Set `MONGO_URI`, `REDIS_URL`, and other credentials in Render's
-environment settings. Use external or managed datastores there; this Compose
-file is for local development. Do not copy `.env` files into the API image.
+The frontend uses the existing Render API at
+`https://notes-app-2-8e4i.onrender.com`. Deploy the backend directly as a Render
+Node web service with root directory `backend`, build command
+`npm ci && npm run build`, start command `node dist/server.js`, and health-check
+path `/health/live`. Configure
+`MONGO_URI`, `REDIS_URL`, and other credentials in Render's environment settings;
+use external or managed datastores. The frontend's `/api` rewrite is configured
+in `frontend/vercel.json`.
 
 See the [project README](../README.md) for full-stack installation, Cloudinary
 and Razorpay setup, API routes, and deployment guidance.

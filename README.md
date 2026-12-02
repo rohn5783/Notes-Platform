@@ -231,7 +231,7 @@ This is the authoritative seller check used by the backend today.
 
 ## Deployment
 
-The Vercel frontend proxies `/api` to the Render backend so authentication cookies stay first-party; production builds use this same-origin path. Keep the `/api` rewrite target in `frontend/vercel.json` aligned with the deployed backend URL. Configure all backend secrets in the hosting provider's secret manager; set `NODE_ENV=production`, the exact frontend `CLIENT_ORIGIN`, SMTP, MongoDB, and appropriate provider credentials. `VITE_API_BASE_URL` is only for local development against a separately hosted API. Run the backend startup migration against a backup before directing traffic to the new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
+The Vercel frontend proxies `/api` to the existing Render API at `https://notes-app-2-8e4i.onrender.com` so authentication cookies stay first-party; production builds use this same-origin path. Keep the `/api` rewrite target in `frontend/vercel.json` aligned with the backend URL. Configure all backend secrets in the Render environment; set `NODE_ENV=production`, the exact frontend `CLIENT_ORIGIN`, SMTP, MongoDB, and appropriate provider credentials. `VITE_API_BASE_URL` is only for local development against a separately hosted API. Run the backend startup migration against a backup before directing traffic to a new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
 
 ## Future improvements
 
