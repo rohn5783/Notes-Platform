@@ -13,10 +13,11 @@ production server starts.
 ## Existing Render API
 
 The frontend uses the existing Render API at
-`https://notes-app-2-8e4i.onrender.com`. Deploy the backend directly as a Render
-Node web service with root directory `backend`, build command
+`https://notes-platform-backend-v2.onrender.com`. Deploy the backend directly as
+a Render Node web service with root directory `backend`, build command
 `npm ci && npm run build`, start command `node dist/server.js`, and health-check
-path `/health/live`. Configure
+path `/health/live`. Set `CLIENT_ORIGIN` to the exact deployed frontend origin.
+Configure
 `MONGO_URI`, `REDIS_URL`, and other credentials in Render's environment settings;
 use external or managed datastores. The frontend's `/api` rewrite is configured
 in `frontend/vercel.json`.

@@ -9,7 +9,12 @@ async function request(endpoint, options = {}) {
     ...options,
   });
 
-  const data = await res.json();
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error(`The API returned a non-JSON response (HTTP ${res.status}). Check the frontend API URL and proxy configuration.`);
+  }
 
   if (!res.ok) {
     const error = new Error(data.message || 'Something went wrong');
