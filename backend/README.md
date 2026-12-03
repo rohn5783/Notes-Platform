@@ -12,8 +12,8 @@ production server starts.
 
 ## Existing Render API
 
-The frontend uses the existing Render API at
-`https://notes-platform-backend-v2.onrender.com`. Deploy the backend directly as
+The frontend uses the Render API at
+`https://notes-platform-4dbf.onrender.com`. Deploy the backend directly as
 a Render Node web service with root directory `backend`, build command
 `npm ci && npm run build`, start command `node dist/server.js`, and health-check
 path `/health/live`. Set `CLIENT_ORIGIN` to the exact deployed frontend origin.

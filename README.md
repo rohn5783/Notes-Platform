@@ -231,7 +231,7 @@ This is the authoritative seller check used by the backend today.
 
 ## Deployment
 
-The Fastify API is available at `https://notes-platform-backend-v2.onrender.com`. Vercel frontend deployments proxy `/api` to this backend through `frontend/vercel.json`, keeping session cookies same-origin. For a Render static frontend, set the build environment variable `VITE_API_BASE_URL` to that API origin and set the backend's `CLIENT_ORIGIN` to the exact frontend origin (for the current site, `https://notes-app-2-8e4i.onrender.com`). Configure all backend secrets in Render; set `NODE_ENV=production`, SMTP, MongoDB, and the appropriate provider credentials. Run the backend startup migration against a backup before directing traffic to a new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
+The Fastify API is available at `https://notes-platform-4dbf.onrender.com`. The Vercel frontend at `https://notes-platform-five.vercel.app` proxies `/api` to this backend through `frontend/vercel.json`, keeping session cookies same-origin. Set the backend's `CLIENT_ORIGIN` to the exact frontend origin. Configure all backend secrets in Render; set `NODE_ENV=production`, SMTP, MongoDB, and the appropriate provider credentials. Run the backend startup migration against a backup before directing traffic to a new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
 
 ## Future improvements
 
