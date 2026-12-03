@@ -35,9 +35,22 @@ const fail = (res: ApiReply, status: number, message: string) => res.code(status
 const razorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
 const STALE_CHECKOUT_TTL_MS = 30 * 60 * 1000;
 const STUCK_UNREADY_CHECKOUT_TTL_MS = 2 * 60 * 1000;
+const CHECKOUT_LOCK_RETRIES = 12;
+const CHECKOUT_LOCK_RETRY_DELAY_MS = 150;
 const CATALOG_L1_TTL_MS = 15_000;
 
 let catalogL1Cache: { json: string; etag: string; expiresAt: number } | null = null;
+
+async function acquireCheckoutLock(key: string): Promise<string | null> {
+  for (let attempt = 0; attempt < CHECKOUT_LOCK_RETRIES; attempt += 1) {
+    const token = await acquireRedisLock(key, 10_000);
+    if (token) return token;
+    if (attempt < CHECKOUT_LOCK_RETRIES - 1) {
+      await new Promise((resolve) => setTimeout(resolve, CHECKOUT_LOCK_RETRY_DELAY_MS));
+    }
+  }
+  return null;
+}
 
 export async function invalidateCatalogCache(): Promise<void> {
   catalogL1Cache = null;
@@ -105,9 +118,9 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
       return fail(res, 503, "Razorpay checkout is not configured on the server.");
     }
 
-    lockToken = await acquireRedisLock(checkoutLockKey, 10_000);
+    lockToken = await acquireCheckoutLock(checkoutLockKey);
     if (!lockToken) {
-      return fail(res, 409, "A checkout for this note is already being prepared. Please retry.");
+      return fail(res, 409, "Another checkout request is still processing. Please retry in a few seconds.");
     }
 
     const activeCheckoutKey = `${req.userId}:${noteId}`;
@@ -147,9 +160,17 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     }
 
     const completedPurchase = relatedOrders.find(
-      (item) => item.noteId?.toString() === noteId && item.status === "completed",
+      (item) => item.status === "completed" && (
+        item.noteId?.toString() === noteId || item.activeCheckoutKey === activeCheckoutKey
+      ),
     );
     if (completedPurchase) {
+      if (completedPurchase.activeCheckoutKey === activeCheckoutKey) {
+        void Order.updateOne(
+          { _id: completedPurchase._id, status: "completed", activeCheckoutKey },
+          { $unset: { activeCheckoutKey: 1 } },
+        ).catch((error) => console.error("Failed to release completed checkout key:", error.message));
+      }
       void cacheBuyerNoteEntitlement(req.userId, noteId);
       return res.send({ success: true, purchased: true, orderId: completedPurchase._id });
     }
@@ -292,7 +313,36 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     }
   } catch (error) {
     if (error?.code === 11000) {
-      return fail(res, 409, "A checkout for this note is already being prepared. Please retry.");
+      const conflictingOrder = await Order.findOne({ activeCheckoutKey: `${req.userId}:${noteId}` })
+        .select("+razorpayOrderId +activeCheckoutKey +checkoutReady +idempotencyKey")
+        .lean()
+        .catch(() => null);
+
+      if (conflictingOrder?.status === "completed") {
+        void Order.updateOne(
+          { _id: conflictingOrder._id, status: "completed", activeCheckoutKey: `${req.userId}:${noteId}` },
+          { $unset: { activeCheckoutKey: 1 } },
+        ).catch((updateError) => console.error("Failed to release completed checkout key:", updateError.message));
+        void cacheBuyerNoteEntitlement(req.userId, noteId);
+        return res.send({ success: true, purchased: true, orderId: conflictingOrder._id });
+      }
+      if (conflictingOrder?.status === "cancelled") {
+        await Order.updateOne(
+          { _id: conflictingOrder._id, status: "cancelled", activeCheckoutKey: `${req.userId}:${noteId}` },
+          { $unset: { activeCheckoutKey: 1 } },
+        );
+      }
+      if (
+        conflictingOrder?.status === "pending" &&
+        conflictingOrder.razorpayOrderId &&
+        conflictingOrder.checkoutReady &&
+        conflictingOrder.amountPaise === amountPaise &&
+        (conflictingOrder.promoCode || null) === (submittedPromoCode || null)
+      ) {
+        return res.send(checkoutPayload(conflictingOrder, note));
+      }
+      console.warn("Checkout duplicate-key conflict:", error.keyPattern || error.message);
+      return fail(res, 409, "Checkout is recovering an earlier order. Please retry in a few seconds.");
     }
     console.error("Buyer checkout request failed:", error.message);
     return fail(res, 500, "Unable to start checkout.");
