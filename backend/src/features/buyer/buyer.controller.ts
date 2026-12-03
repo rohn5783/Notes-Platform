@@ -84,12 +84,16 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
 
   const checkoutLockKey = `lock:checkout:${req.userId}:${noteId}`;
   let lockToken: string | null = null;
+  let recoveryNote: { title: string; pricePaise: number; discountPercent?: number | null } | null = null;
+  let recoveryAmountPaise: number | null = null;
+  let recoveryPromoCode = "";
 
   try {
     const note = await Note.findOne({ _id: noteId, status: "published" })
       .select("title pricePaise promoCode discountPercent sellerId +cloudinaryPublicId")
       .lean();
     if (!note?.cloudinaryPublicId) return fail(res, 404, "Published note not found.");
+    recoveryNote = note;
     if (note.sellerId?.toString() === req.userId) {
       return fail(res, 403, "You cannot purchase your own note.");
     }
@@ -97,6 +101,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     const submittedPromoCode = typeof req.body?.promoCode === "string"
       ? req.body.promoCode.trim().toUpperCase()
       : "";
+    recoveryPromoCode = submittedPromoCode;
     if (submittedPromoCode && !/^[A-Z0-9_-]{3,32}$/.test(submittedPromoCode)) {
       return fail(res, 400, "Enter a valid promo code.");
     }
@@ -110,6 +115,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     const amountPaise = submittedPromoCode
       ? Math.floor(originalAmountPaise * (100 - note.discountPercent) / 100)
       : originalAmountPaise;
+    recoveryAmountPaise = amountPaise;
 
     if (amountPaise > 0 && amountPaise < 100) {
       return fail(res, 400, "Payable checkout total must be at least ₹1.00 or free.");
@@ -336,10 +342,12 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
         conflictingOrder?.status === "pending" &&
         conflictingOrder.razorpayOrderId &&
         conflictingOrder.checkoutReady &&
-        conflictingOrder.amountPaise === amountPaise &&
-        (conflictingOrder.promoCode || null) === (submittedPromoCode || null)
+        recoveryAmountPaise !== null &&
+        conflictingOrder.amountPaise === recoveryAmountPaise &&
+        (conflictingOrder.promoCode || null) === (recoveryPromoCode || null) &&
+        recoveryNote
       ) {
-        return res.send(checkoutPayload(conflictingOrder, note));
+        return res.send(checkoutPayload(conflictingOrder, recoveryNote));
       }
       console.warn("Checkout duplicate-key conflict:", error.keyPattern || error.message);
       return fail(res, 409, "Checkout is recovering an earlier order. Please retry in a few seconds.");
