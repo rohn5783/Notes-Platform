@@ -124,7 +124,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
 
     const priorRequest = relatedOrders.find((item) => item.idempotencyKey === idempotencyKey);
     if (priorRequest) {
-      if (priorRequest.noteId.toString() !== noteId) {
+      if (priorRequest.noteId?.toString() !== noteId) {
         return fail(res, 409, "This checkout request key has already been used.");
       }
       if (priorRequest.status === "completed") {
@@ -147,7 +147,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     }
 
     const completedPurchase = relatedOrders.find(
-      (item) => item.noteId.toString() === noteId && item.status === "completed",
+      (item) => item.noteId?.toString() === noteId && item.status === "completed",
     );
     if (completedPurchase) {
       void cacheBuyerNoteEntitlement(req.userId, noteId);
