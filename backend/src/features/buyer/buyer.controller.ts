@@ -116,7 +116,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
       $or: [
         { idempotencyKey },
         { noteId, status: "completed" },
-        { activeCheckoutKey, status: "pending" },
+        { activeCheckoutKey },
       ],
     })
       .select("+razorpayOrderId +activeCheckoutKey +checkoutReady +idempotencyKey createdAt")
@@ -152,6 +152,20 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     if (completedPurchase) {
       void cacheBuyerNoteEntitlement(req.userId, noteId);
       return res.send({ success: true, purchased: true, orderId: completedPurchase._id });
+    }
+
+    const cancelledCheckoutWithKey = relatedOrders.find(
+      (item) => item.activeCheckoutKey === activeCheckoutKey && item.status === "cancelled",
+    );
+    if (cancelledCheckoutWithKey) {
+      await Order.updateOne(
+        {
+          _id: cancelledCheckoutWithKey._id,
+          status: "cancelled",
+          activeCheckoutKey,
+        },
+        { $unset: { activeCheckoutKey: 1 } },
+      );
     }
 
     const existingCheckout = relatedOrders.find(
