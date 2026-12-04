@@ -9,6 +9,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const THUMBNAIL_WIDTH = 138;
 
+function getPdfDevicePixelRatio() {
+  if (typeof window === 'undefined') return 1;
+  return Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+}
+
 function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError }) {
   const sheetRef = useRef(null);
   const [nearViewport, setNearViewport] = useState(page === 1);
@@ -41,7 +46,7 @@ function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError })
           pageNumber={page}
           width={pageWidth}
           rotate={rotation}
-          devicePixelRatio={1}
+          devicePixelRatio={getPdfDevicePixelRatio()}
           renderMode="canvas"
           renderTextLayer={false}
           renderAnnotationLayer={false}
@@ -109,7 +114,9 @@ export default function ProtectedPdfReader({
 }) {
   const [pageCount, setPageCount] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
-  const [zoom, setZoom] = useState(0.8);
+  const [zoom, setZoom] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches ? 1 : 0.8
+  ));
   const [rotation, setRotation] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(() => (
     typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 760px)').matches
