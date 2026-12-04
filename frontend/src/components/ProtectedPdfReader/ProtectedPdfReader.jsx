@@ -28,7 +28,7 @@ function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError })
 
     const observer = new IntersectionObserver(([entry]) => {
       setNearViewport(entry.isIntersecting);
-    }, { root: viewport, rootMargin: '700px 0px' });
+    }, { root: viewport, rootMargin: '320px 0px' });
     observer.observe(sheet);
     return () => observer.disconnect();
   }, [viewportRef]);
@@ -46,7 +46,7 @@ function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError })
           pageNumber={page}
           width={pageWidth}
           rotate={rotation}
-          devicePixelRatio={1.5}
+          devicePixelRatio={1}
           renderMode="canvas"
           renderTextLayer={false}
           renderAnnotationLayer={false}
@@ -60,10 +60,10 @@ function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError })
 }
 
 class PdfErrorBoundary extends Component {
-  state = { hasError: false };
+  state = { hasError: false, errorMessage: '' };
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMessage: error?.message || '' };
   }
 
   componentDidCatch(error, errorInfo) {
@@ -77,7 +77,20 @@ class PdfErrorBoundary extends Component {
           <main className="protected-pdf-viewport">
             <div className="protected-pdf-state protected-pdf-error" role="alert">
               <span className="material-symbols-outlined" aria-hidden="true">error_outline</span>
-              <strong>Unable to render this PDF.</strong>
+              <strong>Unable to render this PDF in the reader.</strong>
+              {this.props.fallbackUrl && (
+                <a
+                  className="protected-pdf-open-fallback"
+                  href={this.props.fallbackUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open PDF on this device
+                </a>
+              )}
+              {this.state.errorMessage && (
+                <span className="protected-pdf-error-detail">{this.state.errorMessage}</span>
+              )}
               {this.props.onRetry && (
                 <button
                   type="button"
@@ -118,6 +131,7 @@ export default function ProtectedPdfReader({
   ));
   const [availableWidth, setAvailableWidth] = useState(900);
   const [renderError, setRenderError] = useState('');
+  const [fallbackUrl, setFallbackUrl] = useState('');
   const viewportRef = useRef(null);
   const pageInputRef = useRef(null);
 
@@ -128,6 +142,17 @@ export default function ProtectedPdfReader({
     setPageCount(0);
     setPageNumber(1);
     setRenderError('');
+  }, [file]);
+
+  useEffect(() => {
+    if (!(file instanceof Blob)) {
+      setFallbackUrl('');
+      return undefined;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    setFallbackUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
   useEffect(() => {
@@ -300,7 +325,7 @@ export default function ProtectedPdfReader({
         <div className="protected-pdf-toolbar-end" aria-hidden="true" />
       </header>
 
-      <PdfErrorBoundary onRetry={onRetry}>
+      <PdfErrorBoundary onRetry={onRetry} fallbackUrl={fallbackUrl}>
         {(!file || loading || visibleError) ? (
           <div className="protected-pdf-workspace">
             <main className="protected-pdf-viewport" ref={viewportRef}>
@@ -315,6 +340,16 @@ export default function ProtectedPdfReader({
                 <div className="protected-pdf-state protected-pdf-error" role="alert">
                   <span className="material-symbols-outlined" aria-hidden="true">error_outline</span>
                   <strong>{visibleError}</strong>
+                  {fallbackUrl && (
+                    <a
+                      className="protected-pdf-open-fallback"
+                      href={fallbackUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open PDF on this device
+                    </a>
+                  )}
                   {onRetry && (
                     <button type="button" onClick={onRetry}>
                       Try again
