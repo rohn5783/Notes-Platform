@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import { getRedisClient } from "../config/redis.js";
+import { getSafeValkeyErrorMessage, getValkeyClient } from "../config/valkey.js";
 
 const incrementScript = `
   local total = redis.call('INCR', KEYS[1])
@@ -13,13 +13,13 @@ const incrementScript = `
 
 type IncrementCallback = (error: Error | null, result?: { current: number; ttl: number }) => void;
 
-export class RedisRateLimitStore {
+export class ValkeyRateLimitStore {
   private readonly fallback = new Map<string, { current: number; expiresAt: number }>();
   private static readonly maxFallbackEntries = 10_000;
   private opsSinceSweep = 0;
 
   incr(key: string, callback: IncrementCallback, timeWindow: number): void {
-    const client = getRedisClient();
+    const client = getValkeyClient();
     if (!client?.isReady) {
       callback(null, this.incrementLocally(key, timeWindow));
       return;
@@ -32,26 +32,26 @@ export class RedisRateLimitStore {
       const [current, ttl] = result as [number | string, number | string];
       callback(null, { current: Number(current), ttl: Math.max(0, Number(ttl)) });
     }).catch((error: unknown) => {
-      console.error("Redis rate-limit increment failed; using local limit:", error);
+      console.error("Valkey rate-limit increment failed; using local limit:", getSafeValkeyErrorMessage(error));
       callback(null, this.incrementLocally(key, timeWindow));
     });
   }
 
-  child(): RedisRateLimitStore {
-    return new RedisRateLimitStore();
+  child(): ValkeyRateLimitStore {
+    return new ValkeyRateLimitStore();
   }
 
   private incrementLocally(key: string, timeWindow: number) {
     const now = Date.now();
     this.opsSinceSweep += 1;
-    if (this.opsSinceSweep >= 250 || this.fallback.size >= RedisRateLimitStore.maxFallbackEntries) {
+    if (this.opsSinceSweep >= 250 || this.fallback.size >= ValkeyRateLimitStore.maxFallbackEntries) {
       this.opsSinceSweep = 0;
       for (const [entryKey, entry] of this.fallback) {
         if (entry.expiresAt <= now) {
           this.fallback.delete(entryKey);
         }
       }
-      while (this.fallback.size >= RedisRateLimitStore.maxFallbackEntries) {
+      while (this.fallback.size >= ValkeyRateLimitStore.maxFallbackEntries) {
         const oldestKey = this.fallback.keys().next().value;
         if (!oldestKey) break;
         this.fallback.delete(oldestKey);

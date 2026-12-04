@@ -4,7 +4,7 @@ import {
   resetPasswordHandler, resendVerification, verifyEmail,
 } from "./auth.controller.js";
 import { authUser } from "../../middleware/auth.middleware.js";
-import { createApiRateLimit } from "../../middleware/redis-rate-limit.js";
+import { createApiRateLimit } from "../../middleware/valkey-rate-limit.js";
 
 const rateLimit = (namespace: string, windowMs: number, limit: number, message: string) =>
   createApiRateLimit(namespace, { windowMs, limit, message });

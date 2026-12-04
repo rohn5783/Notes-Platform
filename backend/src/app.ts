@@ -12,7 +12,7 @@ import buyerRoutes from "./features/buyer/buyer.routes.js";
 import sellerRoutes from "./features/seller/seller.routes.js";
 import notesRoutes from "./features/notes/notes.routes.js";
 import { razorpayWebhook } from "./features/buyer/buyer.controller.js";
-import { createApiRateLimit, RedisRateLimitStore } from "./middleware/redis-rate-limit.js";
+import { createApiRateLimit, ValkeyRateLimitStore } from "./middleware/valkey-rate-limit.js";
 
 const gzipAsync = promisify(zlib.gzip);
 const brotliAsync = promisify(zlib.brotliCompress);
@@ -147,7 +147,7 @@ app.register(rateLimit, {
   max: 100,
   timeWindow: 15 * 60 * 1000,
   skipOnError: true,
-  store: RedisRateLimitStore,
+  store: ValkeyRateLimitStore,
   allowList: (request) =>
     request.url === "/api/config/public" ||
     request.url === "/api/webhooks/razorpay",

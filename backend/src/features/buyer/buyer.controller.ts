@@ -9,15 +9,15 @@ import Payment from "../orders/payment.model.js";
 import User from "../auth/user.model.js";
 import SupportTicket from "../support/support-ticket.model.js";
 import {
-  acquireRedisLock,
+  acquireValkeyLock,
   claimOnceKey,
   deleteCacheKey,
   getCachedString,
   PUBLISHED_CATALOG_CACHE_KEY,
   PUBLISHED_CATALOG_CACHE_TTL_SECONDS,
-  releaseRedisLock,
+  releaseValkeyLock,
   setCachedString,
-} from "../../config/redis.js";
+} from "../../config/valkey.js";
 import { sendSupportMail } from "../../config/mailer.js";
 import {
   getRazorpayClient,
@@ -43,7 +43,7 @@ let catalogL1Cache: { json: string; etag: string; expiresAt: number } | null = n
 
 async function acquireCheckoutLock(key: string): Promise<string | null> {
   for (let attempt = 0; attempt < CHECKOUT_LOCK_RETRIES; attempt += 1) {
-    const token = await acquireRedisLock(key, 10_000);
+    const token = await acquireValkeyLock(key, 10_000);
     if (token) return token;
     if (attempt < CHECKOUT_LOCK_RETRIES - 1) {
       await new Promise((resolve) => setTimeout(resolve, CHECKOUT_LOCK_RETRY_DELAY_MS));
@@ -355,7 +355,7 @@ export async function createNoteCheckout(req: ApiRequest, res: ApiReply) {
     console.error("Buyer checkout request failed:", error.message);
     return fail(res, 500, "Unable to start checkout.");
   } finally {
-    await releaseRedisLock(checkoutLockKey, lockToken);
+    await releaseValkeyLock(checkoutLockKey, lockToken);
   }
 }
 
