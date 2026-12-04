@@ -18,7 +18,7 @@ a Render Node web service with root directory `backend`, build command
 `npm ci && npm run build`, start command `node dist/server.js`, and health-check
 path `/health/live`. Set `CLIENT_ORIGIN` to the exact deployed frontend origin.
 Configure
-`MONGO_URI`, `REDIS_URL`, and other credentials in Render's environment settings;
+`MONGO_URI`, `VALKEY_URL`, and other credentials in Render's environment settings;
 use external or managed datastores. The frontend's `/api` rewrite is configured
 in `frontend/vercel.json`.
 
@@ -41,15 +41,46 @@ have `role: "seller"` in the database to access `/api/seller/*`. The client can
 never grant seller access by itself because the backend re-checks the database on
 every request.
 
-## Redis caching and rate limiting
+## Valkey caching and rate limiting
 
-Set `REDIS_URL` in the backend environment (for example,
-`redis://127.0.0.1:6379`, or a managed Redis connection URL in production).
-The buyer notes catalog is cached in Redis for two minutes and invalidated when
-a seller publishes or deletes a note. API and sensitive action rate limits use
-shared Redis counters across server instances. If Redis is unavailable or
-`REDIS_URL` is unset, catalog requests read from MongoDB and rate limits fall
-back to per-process memory until Redis reconnects.
+Set `VALKEY_URL` in the backend environment. Use a local authenticated URL such
+as `redis://:your-local-password@127.0.0.1:6379`; for Render, copy the connection
+URL from the Valkey service's Connect menu. Prefer the internal URL when the
+backend and Valkey service share a region; external connections use TLS. The
+buyer notes catalog is cached for
+two minutes and invalidated when a seller publishes or deletes a note. API and
+sensitive action rate limits use shared Valkey counters across server instances.
+If Valkey is unavailable or `VALKEY_URL` is unset, catalog requests read from
+MongoDB and rate limits fall back to per-process memory. During migration only,
+`REDIS_URL` is used when `VALKEY_URL` is unset; once Valkey is verified, remove
+the old variable.
+
+The existing node-redis 6.3.0 client is retained because it uses the Redis
+protocol supported by Valkey. No new client dependency is needed. For local
+development, copy `backend/.env.example`, set a private local-only
+`VALKEY_PASSWORD`, and run:
+
+```sh
+docker compose --env-file backend/.env -f backend/compose.valkey.yaml up -d
+```
+
+The optional Valkey container binds only to localhost, requires a password, and
+does not persist cache data.
+
+### Render migration and rollback
+
+1. Copy the Valkey connection URL from Render's Connect menu. Keep the URL in
+   Render's environment settings only. Use the internal URL when both services
+   are in the same region; use the external TLS URL only when required.
+2. In Render, set `VALKEY_URL` to the copied URL. Keep the existing Redis
+   service and `REDIS_URL` configured during validation; `VALKEY_URL` takes
+   precedence whenever both are present.
+3. Deploy the backend and confirm a `Connected to Valkey` log entry. Confirm
+   catalog caching, PDF retrieval for an authorized buyer, rate limits, and
+   checkout idempotency/locks. Do not delete the old Redis service yet.
+4. Roll back by unsetting `VALKEY_URL` in Render and redeploying. The app then
+   uses the still-configured `REDIS_URL`. Remove the old Redis service only
+   after the Valkey deployment has been verified and the rollback window ends.
 
 ## Provision the seller account
 
@@ -85,7 +116,7 @@ Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
 `APP_URL`, `GOOGLE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
 `WHATSAPP_SUPPORT_PHONE` (when the floating WhatsApp widget is enabled),
-`REDIS_URL` (for shared API rate limits and catalog caching),
+`VALKEY_URL` (for shared caches, API rate limits, and locks; `REDIS_URL` is a temporary fallback),
 the Cloudinary cloud name/API key/API secret, the three
 Razorpay credentials, and the appropriate `TRUST_PROXY_HOPS` value for the proxy
 setup. Keep Cloudinary and Razorpay secrets only in the backend secret store. PDFs are uploaded as authenticated raw

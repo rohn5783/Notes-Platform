@@ -4,13 +4,13 @@ import {
   deleteCachePrefix,
   getCachedBuffer,
   setCachedBuffer,
-} from "../../../config/redis.js";
+} from "../../../config/valkey.js";
 
 const watermarkCacheTtlMs = 10 * 60 * 1000;
-const watermarkRedisTtlSeconds = 10 * 60;
+const watermarkValkeyTtlSeconds = 10 * 60;
 const maxCachedPdfBytes = 48 * 1024 * 1024;
 const maxCachedPdfEntryBytes = 12 * 1024 * 1024;
-const maxRedisPdfEntryBytes = 10 * 1024 * 1024;
+const maxValkeyPdfEntryBytes = 10 * 1024 * 1024;
 const watermarkCache = new Map<string, { buffer: Buffer; expiresAt: number }>();
 const pendingWatermarks = new Map<string, Promise<Buffer>>();
 let watermarkCacheBytes = 0;
@@ -93,8 +93,8 @@ export async function getOrCreateCachedWatermark(
 
     const buffer = await create();
     cacheWatermark(key, buffer);
-    if (buffer.length <= maxRedisPdfEntryBytes) {
-      void setCachedBuffer(redisKey, buffer, watermarkRedisTtlSeconds);
+    if (buffer.length <= maxValkeyPdfEntryBytes) {
+      void setCachedBuffer(redisKey, buffer, watermarkValkeyTtlSeconds);
     }
     return buffer;
   })().finally(() => pendingWatermarks.delete(key));

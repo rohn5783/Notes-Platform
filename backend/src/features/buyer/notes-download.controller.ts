@@ -2,7 +2,7 @@ import { getHeader, type ApiRequest, type ApiReply } from "../../types/api.js";
 import mongoose from "mongoose";
 import Note from "../notes/note.model.js";
 import Order from "../orders/order.model.js";
-import { deleteCacheKey, getCachedString, setCachedString } from "../../config/redis.js";
+import { deleteCacheKey, getCachedString, setCachedString } from "../../config/valkey.js";
 import { fetchOriginalPdfBuffer } from "./services/pdf-storage.service.js";
 import {
   applyBuyerWatermark,

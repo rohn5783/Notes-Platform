@@ -1,7 +1,7 @@
 import jwt from "jsonwebtoken";
 import type { preHandlerHookHandler } from "fastify";
 import User from "../features/auth/user.model.js";
-import { deleteCacheKey, getCachedJson, setCachedJson } from "../config/redis.js";
+import { deleteCacheKey, getCachedJson, setCachedJson } from "../config/valkey.js";
 import type { ApiRequest } from "../types/api.js";
 
 const USER_AUTH_CACHE_TTL_SECONDS = 60;

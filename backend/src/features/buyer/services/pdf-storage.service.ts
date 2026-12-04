@@ -6,14 +6,14 @@ import {
   deleteCachePrefix,
   getCachedBuffer,
   setCachedBuffer,
-} from "../../../config/redis.js";
+} from "../../../config/valkey.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 const remotePdfTimeoutMs = 25_000;
 const rawPdfL1TtlMs = 15 * 60 * 1000;
 const rawPdfL1MaxBytes = 48 * 1024 * 1024;
 const rawPdfMaxEntryBytes = 10 * 1024 * 1024;
-const rawPdfRedisTtlSeconds = 30 * 60;
+const rawPdfValkeyTtlSeconds = 30 * 60;
 
 const rawPdfL1Cache = new Map<string, { buffer: Buffer; expiresAt: number }>();
 const pendingRawPdfFetches = new Map<string, Promise<Buffer>>();
@@ -75,7 +75,7 @@ export async function warmRawPdfCache(
   }
   const cacheKey = createRawPdfCacheKey(kind, noteId, version);
   setRawPdfInL1(cacheKey, buffer);
-  await setCachedBuffer(`pdf:raw:${cacheKey}`, buffer, rawPdfRedisTtlSeconds);
+  await setCachedBuffer(`pdf:raw:${cacheKey}`, buffer, rawPdfValkeyTtlSeconds);
 }
 
 export async function invalidateNoteRawPdfCache(noteId: string): Promise<void> {
@@ -117,7 +117,7 @@ async function getOrFetchCachedRawPdf(
     const fetched = await fetcher();
     if (Buffer.isBuffer(fetched) && fetched.length > 0 && fetched.length <= rawPdfMaxEntryBytes) {
       setRawPdfInL1(cacheKey, fetched);
-      void setCachedBuffer(redisKey, fetched, rawPdfRedisTtlSeconds);
+      void setCachedBuffer(redisKey, fetched, rawPdfValkeyTtlSeconds);
     }
     return fetched;
   })().finally(() => {

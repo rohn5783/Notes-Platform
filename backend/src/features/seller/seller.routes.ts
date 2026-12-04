@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { authUser, requireRole, requireVerifiedEmail } from "../../middleware/auth.middleware.js";
-import { createApiRateLimit } from "../../middleware/redis-rate-limit.js";
+import { createApiRateLimit } from "../../middleware/valkey-rate-limit.js";
 import {
   createNote, createSupportTicket, deleteNoteCover, deleteNote,
   downloadNoteFile, getOrders, getPayments, getSellerDashboard,

@@ -13,7 +13,7 @@ Students often need focused material for a subject or exam, while note creators 
 - Razorpay checkout created on the server, signature verification, webhook handling, and purchase records.
 - Authenticated PDF access for the seller and buyers with a completed order.
 - Buyer and seller dashboards, order and payment history, profile settings, and support tickets.
-- Redis-backed catalog caching and shared rate limits, with a documented local fallback.
+- Valkey-backed PDF/catalog caching and shared rate limits, with a documented local fallback.
 
 ## Technology and architecture
 
@@ -22,18 +22,18 @@ Students often need focused material for a subject or exam, while note creators 
 | Frontend | React 19, React Router, Vite |
 | API | Node.js, Fastify 5, TypeScript 7 |
 | Database | MongoDB, Mongoose |
-| Cache and rate limits | Redis |
+| Cache and rate limits | Valkey (Redis-compatible protocol) |
 | Authentication | HTTP-only JWT cookies, Google Identity Services |
 | Payments | Razorpay Standard Checkout and webhooks |
 | PDF storage | Authenticated Cloudinary raw assets |
 | Email | SMTP through Nodemailer |
 
-The browser calls the Fastify API. The API reads and writes MongoDB, optionally uses Redis for caching and rate limits, sends mail through configured SMTP, asks Razorpay to create and confirm payments, and issues short-lived Cloudinary download links only after authorization checks.
+The browser calls the Fastify API. The API reads and writes MongoDB, optionally uses Valkey for caching and rate limits, sends mail through configured SMTP, asks Razorpay to create and confirm payments, and issues short-lived Cloudinary download links only after authorization checks.
 
 ```text
 frontend/src  ->  backend/src/features
                          |       |       |
-                      MongoDB  Redis  external providers
+                      MongoDB  Valkey  external providers
                                       SMTP / Razorpay / Cloudinary
 ```
 
@@ -42,7 +42,7 @@ frontend/src  ->  backend/src/features
 ```text
 backend/
   src/
-    config/       MongoDB, Redis, Razorpay, and email configuration
+    config/       MongoDB, Valkey, Razorpay, and email configuration
     features/     auth, buyer, seller, notes, orders, and support modules
     middleware/   authentication, roles, and rate limiting
     app.ts        Fastify application composition
@@ -59,7 +59,7 @@ frontend/
 
 - Node.js 22 or newer and npm.
 - MongoDB for running the API.
-- Redis is optional for local development; without it, the catalog reads from MongoDB and rate limits use process memory.
+- Valkey is optional for local development; without it, the catalog reads from MongoDB and rate limits use process memory. To run local Valkey, see backend/README.md.
 - SMTP, Google, Cloudinary, and Razorpay credentials are optional for local startup, but their associated features require configuration.
 
 ## Local development
@@ -100,7 +100,8 @@ Start from `backend/.env.example`; values below are placeholders, not credential
 | `JWT_SECRET` | Long, random signing secret; required for authentication. |
 | `CLIENT_ORIGIN` | Exact browser origin allowed by credentialed CORS. |
 | `TRUST_PROXY_HOPS` | Number of trusted reverse-proxy hops; set to the deployment topology. |
-| `REDIS_URL` | Optional Redis URL for shared rate limiting and catalog cache. |
+| `VALKEY_URL` | Optional Valkey URL for shared cache and rate limits; use the URL supplied by the provider. |
+| `REDIS_URL` | Temporary rollback fallback only when `VALKEY_URL` is unset. |
 | `APP_URL` | Application origin for password reset links. |
 | `VERIFICATION_BASE_URL` | Application origin for email-verification links; falls back to `APP_URL`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP transport credentials. |
@@ -115,11 +116,13 @@ Start from `backend/.env.example`; values below are placeholders, not credential
 
 Never put SMTP, JWT, Cloudinary, or Razorpay secrets in `VITE_` variables. Frontend build variables are public.
 
-### MongoDB and Redis
+### MongoDB and Valkey
 
 MongoDB is required; startup fails if it cannot connect or install required indexes. Startup migrates accounts missing `emailVerified` to verified to preserve access for pre-existing users, while new accounts default to unverified. The startup migration also renames legacy `priceCents`, `amountCents`, and `originalAmountCents` fields to `pricePaise`, `amountPaise`, and `originalAmountPaise`. Existing numeric values are already INR paise and are not converted. Back up MongoDB before first deployment of a release that runs these migrations.
 
-Redis is optional. If it is unset or unavailable, API rate limits fall back to process-local memory and catalog cache requests fall back to MongoDB. Use Redis in multi-instance deployments so sensitive action limits are shared.
+Valkey is optional. If it is unset or unavailable, API rate limits fall back to process-local memory and catalog cache requests fall back to MongoDB. Use Valkey in multi-instance deployments so sensitive action limits are shared. The existing node-redis client is retained because Valkey speaks the Redis-compatible protocol.
+
+For local development, set a local-only `VALKEY_PASSWORD` in `backend/.env`, then run `docker compose --env-file backend/.env -f backend/compose.valkey.yaml up -d`. Set `VALKEY_URL=redis://:your-local-password@127.0.0.1:6379`. The optional container binds to localhost, requires authentication, and disables persistence because the current cached data can be regenerated.
 
 ### Email verification
 
@@ -201,7 +204,7 @@ All routes are under `/api`. Authentication uses an HTTP-only cookie; buyer and 
 
 - JWTs are stored in HTTP-only, `SameSite=Lax` cookies and are never returned in JSON. Production sets `Secure`; password reset increments token version to revoke sessions.
 - CORS allows the configured `CLIENT_ORIGIN` with credentials. Set `TRUST_PROXY_HOPS` correctly behind a reverse proxy.
-- Authentication and sensitive endpoints are rate limited. Redis provides shared limits when available.
+- Authentication and sensitive endpoints are rate limited. Valkey provides shared limits when available.
 - Buyer and seller APIs require a verified email and matching role. Note uploads are seller-scoped; published PDFs are private in Cloudinary.
 - Seller access is determined from the authenticated user's MongoDB `role` field (`buyer` or `seller`). The middleware loads the user by `userId`, sets `req.userRole`, and then `requireRole("seller")` blocks routes that should only be used by the seller account. This keeps authorization on the server and avoids trusting any client-supplied role value.
 - The frontend never supplies the final amount. Note and order prices use integer paise, and Razorpay amount values are compared against the stored order amount.
@@ -225,17 +228,17 @@ This is the authoritative seller check used by the backend today.
 - **Login says email verification is required:** configure SMTP and `VERIFICATION_BASE_URL`, then use the resend form on `/verify-email`. Existing pre-verification accounts are marked verified by the startup compatibility migration.
 - **Razorpay checkout is unavailable:** confirm all three Razorpay values are set in the backend environment and use test keys while developing.
 - **PDF upload is unavailable:** confirm the three Cloudinary backend variables, PDF delivery settings, and that the file is a valid PDF no larger than 10 MB.
-- **Rate limits seem instance-local:** configure a reachable `REDIS_URL`; otherwise the documented memory fallback is active.
+- **Rate limits seem instance-local:** configure a reachable `VALKEY_URL`; otherwise the documented memory fallback is active.
 - **Browser API requests fail across origins:** set `VITE_API_BASE_URL` at frontend build time and make `CLIENT_ORIGIN` exactly match the deployed frontend origin.
 - **PowerShell blocks `npm`:** use `npm.cmd` in PowerShell or enable the approved npm script execution policy for your environment.
 
 ## Deployment
 
-The Fastify API is available at `https://notes-platform-4dbf.onrender.com`. The Vercel frontend at `https://notes-platform-five.vercel.app` proxies `/api` to this backend through `frontend/vercel.json`, keeping session cookies same-origin. Set the backend's `CLIENT_ORIGIN` to the exact frontend origin. Configure all backend secrets in Render; set `NODE_ENV=production`, SMTP, MongoDB, and the appropriate provider credentials. Run the backend startup migration against a backup before directing traffic to a new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
+The Fastify API is available at `https://notes-platform-4dbf.onrender.com`. The Vercel frontend at `https://notes-platform-five.vercel.app` proxies `/api` to this backend through `frontend/vercel.json`, keeping session cookies same-origin. Set the backend's `CLIENT_ORIGIN` to the exact frontend origin. Configure all backend secrets in Render; set `NODE_ENV=production`, SMTP, MongoDB, and the appropriate provider credentials. For Valkey migration, set `VALKEY_URL` to the connection URL shown in the Render Valkey service's Connect menu. Prefer the internal URL when both services share a region; Render's external URL uses TLS. Keep the existing Redis service and `REDIS_URL` available for rollback until Valkey is verified. Run the backend startup migration against a backup before directing traffic to a new release. Configure the Razorpay webhook and verify it in test mode before accepting live payments. Do not publish `.env` files or provider credentials.
 
 ## Future improvements
 
-- Add integration tests against ephemeral MongoDB and Redis services for full webhook concurrency and transaction behavior.
+- Add integration tests against ephemeral MongoDB and Valkey services for full webhook concurrency and transaction behavior.
 - Add an audited scheduled cleanup for abandoned drafts and unreferenced Cloudinary objects.
 - Add an API schema and generated contract checks for frontend and backend payloads.
 - Add end-to-end browser tests for registration, checkout, and protected file access.

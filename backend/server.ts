@@ -5,7 +5,7 @@ dotenv.config({ path: resolve(process.cwd(), ".env") });
 
 const { default: app } = await import("./src/app.js");
 const { default: connectDB } = await import("./src/config/notes.database.js");
-const { connectRedis } = await import("./src/config/redis.js");
+const { connectValkey } = await import("./src/config/valkey.js");
 
 const port = Number(process.env.PORT || 3000);
 
@@ -16,9 +16,9 @@ try {
     event: "mongodb_connected",
     message: "MongoDB connected successfully",
   }));
-  // Redis is optional at startup; the API falls back to local rate limits and
-  // uncached database reads until Redis becomes available.
-  void connectRedis();
+  // Valkey is optional at startup; the API falls back to local rate limits and
+  // uncached database reads until Valkey becomes available.
+  void connectValkey();
   await app.listen({ port, host: "0.0.0.0" });
   console.log(JSON.stringify({
     level: "info",
