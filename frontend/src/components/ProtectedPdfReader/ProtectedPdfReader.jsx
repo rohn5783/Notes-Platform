@@ -14,6 +14,51 @@ if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
 
 const THUMBNAIL_WIDTH = 138;
 
+function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError }) {
+  const sheetRef = useRef(null);
+  const [nearViewport, setNearViewport] = useState(page === 1);
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    const viewport = viewportRef.current;
+    if (!sheet || !viewport || typeof IntersectionObserver === 'undefined') {
+      setNearViewport(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setNearViewport(entry.isIntersecting);
+    }, { root: viewport, rootMargin: '700px 0px' });
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [viewportRef]);
+
+  return (
+    <article
+      ref={sheetRef}
+      className="protected-pdf-page-sheet"
+      id={`protected-pdf-page-${page}`}
+      data-pdf-page={page}
+      style={{ width: pageWidth, minHeight: Math.max(260, pageWidth * 1.414) }}
+    >
+      {nearViewport ? (
+        <Page
+          pageNumber={page}
+          width={pageWidth}
+          rotate={rotation}
+          devicePixelRatio={1.5}
+          renderMode="canvas"
+          renderTextLayer={false}
+          renderAnnotationLayer={false}
+          loading={<div className="protected-pdf-page-loading">Rendering page {page}…</div>}
+          onRenderError={onRenderError}
+          suspense={false}
+        />
+      ) : <div className="protected-pdf-page-placeholder" aria-hidden="true" />}
+    </article>
+  );
+}
+
 class PdfErrorBoundary extends Component {
   state = { hasError: false };
 
@@ -68,7 +113,9 @@ export default function ProtectedPdfReader({
   const [pageNumber, setPageNumber] = useState(1);
   const [zoom, setZoom] = useState(0.8);
   const [rotation, setRotation] = useState(0);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => (
+    typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 760px)').matches
+  ));
   const [availableWidth, setAvailableWidth] = useState(900);
   const [renderError, setRenderError] = useState('');
   const viewportRef = useRef(null);
@@ -329,6 +376,7 @@ export default function ProtectedPdfReader({
                           pageNumber={page}
                           width={THUMBNAIL_WIDTH}
                           rotate={rotation}
+                          devicePixelRatio={1}
                           renderMode="canvas"
                           renderTextLayer={false}
                           renderAnnotationLayer={false}
@@ -350,28 +398,14 @@ export default function ProtectedPdfReader({
               >
                 <div className="protected-pdf-page-stack">
                   {pages.map((page) => (
-                    <article
-                      className="protected-pdf-page-sheet"
-                      id={`protected-pdf-page-${page}`}
-                      data-pdf-page={page}
+                    <PdfPageSheet
                       key={`page-${page}-${rotation}-${pageWidth}`}
-                    >
-                      <Page
-                        pageNumber={page}
-                        width={pageWidth}
-                        rotate={rotation}
-                        renderMode="canvas"
-                        renderTextLayer={false}
-                        renderAnnotationLayer={false}
-                        loading={(
-                          <div className="protected-pdf-page-loading">
-                            Rendering page {page}…
-                          </div>
-                        )}
-                        onRenderError={handlePageError}
-                        suspense={false}
-                      />
-                    </article>
+                      page={page}
+                      pageWidth={pageWidth}
+                      rotation={rotation}
+                      viewportRef={viewportRef}
+                      onRenderError={handlePageError}
+                    />
                   ))}
                 </div>
               </main>
