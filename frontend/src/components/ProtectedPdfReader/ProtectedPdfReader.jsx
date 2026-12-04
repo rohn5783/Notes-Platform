@@ -1,16 +1,11 @@
 import React, { Component, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
+import pdfWorkerUrl from '../../services/pdfjsWorker.js?worker&url';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import '../../services/pdfjs';
 import './ProtectedPdfReader.css';
 
-if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
-    import.meta.url,
-  ).toString();
-}
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const THUMBNAIL_WIDTH = 138;
 
@@ -78,16 +73,6 @@ class PdfErrorBoundary extends Component {
             <div className="protected-pdf-state protected-pdf-error" role="alert">
               <span className="material-symbols-outlined" aria-hidden="true">error_outline</span>
               <strong>Unable to render this PDF in the reader.</strong>
-              {this.props.fallbackUrl && (
-                <a
-                  className="protected-pdf-open-fallback"
-                  href={this.props.fallbackUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open PDF on this device
-                </a>
-              )}
               {this.state.errorMessage && (
                 <span className="protected-pdf-error-detail">{this.state.errorMessage}</span>
               )}
@@ -131,7 +116,6 @@ export default function ProtectedPdfReader({
   ));
   const [availableWidth, setAvailableWidth] = useState(900);
   const [renderError, setRenderError] = useState('');
-  const [fallbackUrl, setFallbackUrl] = useState('');
   const viewportRef = useRef(null);
   const pageInputRef = useRef(null);
 
@@ -142,17 +126,6 @@ export default function ProtectedPdfReader({
     setPageCount(0);
     setPageNumber(1);
     setRenderError('');
-  }, [file]);
-
-  useEffect(() => {
-    if (!(file instanceof Blob)) {
-      setFallbackUrl('');
-      return undefined;
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    setFallbackUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
   useEffect(() => {
@@ -220,12 +193,12 @@ export default function ProtectedPdfReader({
 
   function handleDocumentError(loadError) {
     console.error('[ProtectedPdfReader] Unable to load PDF:', loadError);
-    setRenderError('This PDF could not be opened. Try refreshing the document.');
+    setRenderError(loadError?.message || 'This PDF could not be opened. Try refreshing the document.');
   }
 
   function handlePageError(pageError) {
     console.error('[ProtectedPdfReader] Unable to render PDF page:', pageError);
-    setRenderError('A PDF page could not be rendered. Try refreshing the document.');
+    setRenderError(pageError?.message || 'A PDF page could not be rendered. Try refreshing the document.');
   }
 
   const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
@@ -325,7 +298,7 @@ export default function ProtectedPdfReader({
         <div className="protected-pdf-toolbar-end" aria-hidden="true" />
       </header>
 
-      <PdfErrorBoundary onRetry={onRetry} fallbackUrl={fallbackUrl}>
+      <PdfErrorBoundary onRetry={onRetry}>
         {(!file || loading || visibleError) ? (
           <div className="protected-pdf-workspace">
             <main className="protected-pdf-viewport" ref={viewportRef}>
@@ -340,16 +313,6 @@ export default function ProtectedPdfReader({
                 <div className="protected-pdf-state protected-pdf-error" role="alert">
                   <span className="material-symbols-outlined" aria-hidden="true">error_outline</span>
                   <strong>{visibleError}</strong>
-                  {fallbackUrl && (
-                    <a
-                      className="protected-pdf-open-fallback"
-                      href={fallbackUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open PDF on this device
-                    </a>
-                  )}
                   {onRetry && (
                     <button type="button" onClick={onRetry}>
                       Try again
