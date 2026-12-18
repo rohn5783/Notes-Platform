@@ -396,8 +396,11 @@ export async function login(req: ApiRequest, res: ApiReply) {
 export async function googleLogin(req: ApiRequest, res: ApiReply) {
   if (!hasJwtSecret(res)) return;
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  if (!clientId) {
+  const audiences = [
+    process.env.GOOGLE_WEB_CLIENT_ID,
+    process.env.GOOGLE_MOBILE_CLIENT_ID,
+  ].filter((id): id is string => Boolean(id));
+  if (audiences.length === 0) {
     return res.code(503).send({
       success: false,
       message: "Google sign-in is not configured.",
@@ -416,9 +419,9 @@ export async function googleLogin(req: ApiRequest, res: ApiReply) {
   let verifiedGoogleId = "";
   let verifiedEmail = "";
   try {
-    const ticket = await getGoogleOAuthClient(clientId).verifyIdToken({
+    const ticket = await getGoogleOAuthClient(audiences[0]).verifyIdToken({
       idToken: credential,
-      audience: clientId,
+      audience: audiences,
     });
     const profile = ticket.getPayload();
     const googleId = profile?.sub;

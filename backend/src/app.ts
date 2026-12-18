@@ -172,7 +172,7 @@ app.get("/api/config/public", async () => {
   const validPhoneNumber = /^\d{7,15}$/.test(phoneNumber) ? phoneNumber : "";
   return {
     whatsappSupportPhone: validPhoneNumber,
-    googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+    googleClientId: process.env.GOOGLE_WEB_CLIENT_ID ?? process.env.GOOGLE_CLIENT_ID ?? "",
   };
 });
 

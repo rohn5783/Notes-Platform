@@ -114,7 +114,7 @@ claim before it marks an account verified.
 
 Sessions use an `httpOnly` cookie; the JWT is not returned in API response JSON.
 Production deployments must set `JWT_SECRET`, `MONGO_URI`, `CLIENT_ORIGIN`,
-`APP_URL`, `GOOGLE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
+`APP_URL`, `GOOGLE_WEB_CLIENT_ID` and/or `GOOGLE_MOBILE_CLIENT_ID` (when Google sign-in is enabled), `SUPPORT_EMAIL`,
 `WHATSAPP_SUPPORT_PHONE` (when the floating WhatsApp widget is enabled),
 `VALKEY_URL` (for shared caches, API rate limits, and locks; `REDIS_URL` is a temporary fallback),
 the Cloudinary cloud name/API key/API secret, the three

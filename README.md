@@ -107,7 +107,7 @@ Start from `backend/.env.example`; values below are placeholders, not credential
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP transport credentials. |
 | `MAIL_FROM_NAME`, `MAIL_FROM_EMAIL` | Sender shown in transactional emails. |
 | `SUPPORT_EMAIL` | Destination for support-ticket email notifications. |
-| `GOOGLE_CLIENT_ID` | Google OAuth web client ID; safe to expose through public config. |
+| `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_MOBILE_CLIENT_ID` | Google OAuth client IDs accepted by backend token verification; the web client ID is exposed through public config. |
 | `SELLER_EMAIL` | Verified Google email authorized for the single seller account. |
 | `WHATSAPP_SUPPORT_PHONE` | Optional public support number, digits including country code. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Backend-only authenticated PDF storage credentials. |
@@ -130,7 +130,7 @@ Configure SMTP and `VERIFICATION_BASE_URL` (or `APP_URL`) to enable verification
 
 ### Google seller setup
 
-Set `GOOGLE_CLIENT_ID` and `SELLER_EMAIL` in the backend environment. The matching Google identity must have a provider-verified email. At most one seller account is allowed. For an operator-provisioned seller, follow the safer instructions in [backend/README.md](backend/README.md) and remove temporary provisioning credentials afterward.
+Set `GOOGLE_WEB_CLIENT_ID` and `SELLER_EMAIL` in the backend environment. The matching Google identity must have a provider-verified email. At most one seller account is allowed. For an operator-provisioned seller, follow the safer instructions in [backend/README.md](backend/README.md) and remove temporary provisioning credentials afterward.
 
 ### Cloudinary PDF delivery
 

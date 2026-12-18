@@ -158,7 +158,7 @@ export default function GoogleSignInButton({
         <p className="google-signin-message" role="status">
           {error ||
             (import.meta.env.DEV
-              ? "Google sign-in is not configured. Set GOOGLE_CLIENT_ID in backend/.env."
+              ? "Google sign-in is not configured. Set GOOGLE_WEB_CLIENT_ID in backend/.env."
               : "Google sign-in is temporarily unavailable.")}
         </p>
       )}
