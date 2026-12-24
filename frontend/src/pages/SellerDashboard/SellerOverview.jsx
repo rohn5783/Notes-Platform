@@ -46,10 +46,10 @@ export default function SellerOverview() {
   const metricValue = (value) => (loading ? '—' : value ?? 0);
   const publishedNotes = notes.filter((note) => note.status === 'published');
   const metrics = [
-    { label: 'Published notes', value: metricValue(dashboard?.noteCount), icon: 'description' },
-    { label: 'Total orders', value: metricValue(dashboard?.totalOrders), icon: 'shopping_bag' },
-    { label: 'Completed sales', value: metricValue(dashboard?.completedOrders), icon: 'check_circle' },
-    { label: 'Captured payments', value: loading ? '—' : money(dashboard?.paidPaise), icon: 'payments' },
+    { label: 'Published notes', value: metricValue(dashboard?.noteCount), icon: 'description', tone: 'teal' },
+    { label: 'Total orders', value: metricValue(dashboard?.totalOrders), icon: 'shopping_bag', tone: 'neutral' },
+    { label: 'Completed sales', value: metricValue(dashboard?.completedOrders), icon: 'check_circle', tone: 'success' },
+    { label: 'Captured payments', value: loading ? '—' : money(dashboard?.paidPaise), icon: 'payments', tone: 'clay' },
   ];
 
   return (
@@ -73,8 +73,8 @@ export default function SellerOverview() {
           <article className="nv-metric-card" key={metric.label}>
             <div className="nv-metric-card-top">
               <span className="nv-metric-label">{metric.label}</span>
-              <span className="nv-icon-box nv-icon-box-primary material-symbols-outlined" aria-hidden="true">
-                {metric.icon}
+              <span className={`nv-icon-box nv-icon-box-${metric.tone}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">{metric.icon}</span>
               </span>
             </div>
             <strong className="nv-metric-val">{metric.value}</strong>

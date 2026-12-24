@@ -28,11 +28,32 @@ export default function SellerPayments() {
       </div>
       {error && <p className="seller-alert" role="alert">{error}</p>}
       <section className="seller-stat-grid">
-        <article className="seller-stat-card"><span>Captured payments</span><strong>{loading ? '—' : money(data?.summary?.completedPaise || 0)}</strong></article>
-        <article className="seller-stat-card"><span>Pending payments</span><strong>{loading ? '—' : money(data?.summary?.pendingPaise || 0)}</strong></article>
-        <article className="seller-stat-card"><span>Transactions</span><strong>{loading ? '—' : data?.summary?.transactionCount ?? 0}</strong></article>
+        <article className="nv-metric-card">
+          <div className="nv-metric-card-top">
+            <span className="nv-metric-label">Captured payments</span>
+            <span className="nv-icon-box nv-icon-box-teal"><span className="material-symbols-outlined" aria-hidden="true">payments</span></span>
+          </div>
+          <strong className="nv-metric-val">{loading ? '—' : money(data?.summary?.completedPaise || 0)}</strong>
+        </article>
+        <article className="nv-metric-card">
+          <div className="nv-metric-card-top">
+            <span className="nv-metric-label">Pending payments</span>
+            <span className="nv-icon-box nv-icon-box-clay"><span className="material-symbols-outlined" aria-hidden="true">schedule</span></span>
+          </div>
+          <strong className="nv-metric-val">{loading ? '—' : money(data?.summary?.pendingPaise || 0)}</strong>
+        </article>
+        <article className="nv-metric-card">
+          <div className="nv-metric-card-top">
+            <span className="nv-metric-label">Transactions</span>
+            <span className="nv-icon-box nv-icon-box-neutral"><span className="material-symbols-outlined" aria-hidden="true">receipt_long</span></span>
+          </div>
+          <strong className="nv-metric-val">{loading ? '—' : data?.summary?.transactionCount ?? 0}</strong>
+        </article>
       </section>
-      <p className="seller-payout-note">These totals reflect payment records in Notes Platform. Payout settlements are handled outside this dashboard and are not included here.</p>
+      <div className="seller-payout-note">
+        <span className="material-symbols-outlined" aria-hidden="true">info</span>
+        <p>These totals reflect payment records in Notes Platform. Payout settlements are handled outside this dashboard and are not included here.</p>
+      </div>
       <section className="seller-section">
         <div className="seller-section-heading"><h2>Payment history</h2><span>{loading ? '—' : data?.pagination?.totalCount ?? 0}</span></div>
         {loading ? <div className="seller-empty-state">Loading payment records…</div> : !data?.payments?.length ? (

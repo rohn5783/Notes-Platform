@@ -402,17 +402,27 @@ export default function SellerNotes() {
 
             <div className="nv-form-group">
               <label htmlFor="note-cover">Ebook cover image <span className="seller-muted">(optional)</span></label>
-              <input
-                ref={coverFileInputRef}
-                id="note-cover"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                onChange={(event) => handleCoverFileSelect(event.target.files?.[0])}
-              />
+              <label className="nv-cover-picker" htmlFor="note-cover">
+                <input
+                  ref={coverFileInputRef}
+                  id="note-cover"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  className="sr-only"
+                  onChange={(event) => handleCoverFileSelect(event.target.files?.[0])}
+                />
+                <span className="nv-cover-picker-info">
+                  <span className="material-symbols-outlined" aria-hidden="true">image</span>
+                  <span>
+                    {coverFile
+                      ? `${coverFile.name} · ${(coverFile.size / (1024 * 1024)).toFixed(2)} MB`
+                      : 'JPG, PNG, or WebP · up to 5 MB (16:9 recommended)'}
+                  </span>
+                </span>
+                <span className="nv-cover-picker-cta">Choose file</span>
+              </label>
               <span className="nv-field-hint">
-                {coverFile
-                  ? `${coverFile.name} · ${(coverFile.size / (1024 * 1024)).toFixed(2)} MB`
-                  : 'JPG, PNG, or WebP · up to 5 MB. A generated cover appears when omitted.'}
+                A generated minimal cover appears when omitted.
               </span>
               {(coverFile || editingNote?.coverImageUrl || savedCoverUrl) && (
                 <button
@@ -434,9 +444,8 @@ export default function SellerNotes() {
             </div>
 
             {!editingNote && (
-              <>
-                <div className="nv-form-group">
-                  <label htmlFor="note-pdf">Full note PDF</label>
+              <div className="nv-file-row">
+                <label className={`nv-file-drop${file || mainFileUploaded ? ' has-file' : ''}`} htmlFor="note-pdf">
                   <input
                     ref={fileInputRef}
                     id="note-pdf"
@@ -445,17 +454,20 @@ export default function SellerNotes() {
                     onChange={(event) => handleFileSelect(event.target.files?.[0])}
                     required={!mainFileUploaded}
                   />
-                  <span className="nv-field-hint">
+                  <span className="nv-file-drop-icon" aria-hidden="true">
+                    <span className="material-symbols-outlined">{file || mainFileUploaded ? 'task' : 'upload_file'}</span>
+                  </span>
+                  <strong>Full note PDF</strong>
+                  <small>
                     {file
                       ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`
                       : mainFileUploaded
-                        ? 'PDF uploaded · ready to publish.'
-                        : 'Required · PDF only, up to 10 MB.'}
-                  </span>
-                </div>
+                        ? 'Uploaded · ready to publish'
+                        : 'Required · up to 10 MB'}
+                  </small>
+                </label>
 
-                <div className="nv-form-group">
-                  <label htmlFor="note-demo-pdf">Demo PDF <span className="seller-muted">(optional)</span></label>
+                <label className={`nv-file-drop${demoFile ? ' has-file' : ''}`} htmlFor="note-demo-pdf">
                   <input
                     ref={demoFileInputRef}
                     id="note-demo-pdf"
@@ -463,13 +475,17 @@ export default function SellerNotes() {
                     accept="application/pdf,.pdf"
                     onChange={(event) => handleDemoFileSelect(event.target.files?.[0])}
                   />
-                  <span className="nv-field-hint">
+                  <span className="nv-file-drop-icon" aria-hidden="true">
+                    <span className="material-symbols-outlined">{demoFile ? 'task' : 'picture_as_pdf'}</span>
+                  </span>
+                  <strong>Demo PDF</strong>
+                  <small>
                     {demoFile
                       ? `${demoFile.name} · ${(demoFile.size / (1024 * 1024)).toFixed(2)} MB`
-                      : 'Separate sample PDF, 1–5 pages and up to 10 MB. Buyers can preview it free.'}
-                  </span>
-                </div>
-              </>
+                      : 'Optional · 1–5 pages'}
+                  </small>
+                </label>
+              </div>
             )}
 
             <button type="submit" className="nv-btn-primary nv-btn-large" disabled={loading}>

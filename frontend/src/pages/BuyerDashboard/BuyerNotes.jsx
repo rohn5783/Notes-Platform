@@ -154,7 +154,7 @@ export default function BuyerNotes() {
           name: user?.displayName || user?.username || '',
           email: user?.email || '',
         },
-        theme: { color: '#FF702E' },
+        theme: { color: '#1B5E5A' },
         handler: async (paymentResponse) => {
           setCheckoutBusyNoteId(note._id);
           try {
@@ -299,11 +299,15 @@ export default function BuyerNotes() {
 
       {/* Notes Grid */}
       {loading ? (
-        <div className="seller-empty-state nv-empty-box">
-          <span className="material-symbols-outlined nv-spin" style={{ fontSize: 36 }}>
-            progress_activity
-          </span>
-          <p>Loading course notes…</p>
+        <div className="buyer-note-grid nv-cards-grid" role="status" aria-label="Loading course notes">
+          {[0, 1, 2, 3, 4, 5].map((item) => (
+            <div className="nv-skeleton-card" key={item} aria-hidden="true">
+              <div className="np-skeleton nv-skeleton-cover" />
+              <div className="np-skeleton nv-skeleton-line" style={{ width: '40%' }} />
+              <div className="np-skeleton nv-skeleton-line" style={{ width: '85%' }} />
+              <div className="np-skeleton nv-skeleton-line" style={{ width: '60%' }} />
+            </div>
+          ))}
         </div>
       ) : filteredAndSortedNotes.length === 0 ? (
         <div className="seller-empty-state nv-empty-box">
@@ -348,6 +352,7 @@ export default function BuyerNotes() {
 
                 <div className="nv-note-card-header">
                   <span className="nv-badge-cat">{note.subject}</span>
+                  {alreadyPurchased && <span className="nv-badge-owned">Owned</span>}
                 </div>
 
                 <h2 className="nv-note-card-title">{note.title}</h2>

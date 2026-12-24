@@ -23,7 +23,9 @@ export default function BookCover({
         className={`book-cover-placeholder${imageState === 'loading' ? ' is-loading' : ''}`}
         aria-hidden="true"
       >
-        <span className="material-symbols-outlined">auto_stories</span>
+        <span className="book-cover-fallback-icon">
+          <span className="material-symbols-outlined">menu_book</span>
+        </span>
         <strong>{label}</strong>
         {subject && <small>{subject}</small>}
       </div>
@@ -39,13 +41,9 @@ export default function BookCover({
       )}
       <div className="book-cover-shade" aria-hidden="true" />
       <div className="book-cover-badges" aria-label="PDF note file">
-        <span className="book-cover-badge book-cover-pdf">
-          <span className="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
-          PDF
+        <span className="book-cover-badge">
+          PDF{fileSize > 0 ? ` · ${formatSize(fileSize)}` : ''}
         </span>
-        {fileSize > 0 && (
-          <span className="book-cover-badge">{formatSize(fileSize)}</span>
-        )}
       </div>
     </div>
   );

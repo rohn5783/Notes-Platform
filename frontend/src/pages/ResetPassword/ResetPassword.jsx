@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { resetPassword } from '../../api/auth';
+import ThemeToggle from '../../components/ThemeToggle';
+import useTheme from '../../hooks/useTheme';
 import './ResetPassword.css';
 
 export default function ResetPassword() {
+  const [darkMode, toggleTheme] = useTheme();
   const [token] = useState(
     () => new URLSearchParams(window.location.hash.slice(1)).get('token') || '',
   );
@@ -41,20 +44,28 @@ export default function ResetPassword() {
   }
 
   return (
-    <main className="auth-page">
-      <section className="auth-card" aria-labelledby="reset-password-title">
+    <div className={`auth-page${darkMode ? ' dark-mode' : ''}`}>
+      <ThemeToggle darkMode={darkMode} onToggle={toggleTheme} />
+      <main className="auth-card" aria-labelledby="reset-password-title">
         <div className="auth-header">
-          <div className="auth-logo" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <rect width="32" height="32" rx="8" fill="#ff6b00" />
-              <path d="M8 10h6v2H8zm0 5h10v2H8zm0 5h14v2H8z" fill="#fff" />
-            </svg>
+          <div className="auth-brand">
+            <span className="auth-brand-mark" aria-hidden="true">
+              <img className="auth-brand-logo" src="/favicon.png" alt="" />
+            </span>
+            <span>Notes Platform</span>
           </div>
           <h1 id="reset-password-title">Choose a new password</h1>
           <p className="auth-subtitle">Use a password between 8 and 128 characters.</p>
         </div>
 
-        {error && <div className="auth-error" role="alert">{error}</div>}
+        {error && (
+          <div className="auth-error" role="alert">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm-.75 3.5h1.5v5h-1.5v-5zm.75 7.5a.75.75 0 110-1.5.75.75 0 010 1.5z" />
+            </svg>
+            <span>{error}</span>
+          </div>
+        )}
         {success && (
           <div className="auth-success" role="status">
             Your password has been changed. You can now sign in with your new password.
@@ -72,6 +83,7 @@ export default function ResetPassword() {
                 autoComplete="new-password"
                 minLength={8}
                 maxLength={128}
+                placeholder="Min. 8 characters"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
@@ -86,6 +98,7 @@ export default function ResetPassword() {
                 autoComplete="new-password"
                 minLength={8}
                 maxLength={128}
+                placeholder="Re-enter your new password"
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 required
@@ -106,7 +119,7 @@ export default function ResetPassword() {
             <Link to="/login">Back to sign in</Link>
           )}
         </p>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

@@ -91,53 +91,49 @@ export default function BuyerPurchaseHistory() {
     <div className="seller-page buyer-purchases-page">
       <header className="buyer-purchases-hero">
         <div className="buyer-purchases-hero-copy">
-          <h1>Payment &amp; <span>Purchase History</span></h1>
+          <span className="nv-hero-pill">
+            <span className="nv-hero-dot" aria-hidden="true" />
+            BUYER ACCOUNT
+          </span>
+          <h1>Payment &amp; Purchase History</h1>
           <p>Review your order status and payment records.</p>
         </div>
         <div className="buyer-purchases-hero-art" aria-hidden="true">
-          <span className="buyer-hero-orbit buyer-hero-orbit-one" />
-          <span className="buyer-hero-orbit buyer-hero-orbit-two" />
-          <span className="buyer-hero-book buyer-hero-book-back"><span className="material-symbols-outlined">menu_book</span></span>
-          <span className="buyer-hero-book buyer-hero-book-front"><span className="material-symbols-outlined">auto_stories</span></span>
-          <span className="buyer-hero-certificate"><span className="material-symbols-outlined">task_alt</span></span>
+          <span className="buyer-hero-sheet buyer-hero-sheet-back">
+            <span className="material-symbols-outlined">receipt_long</span>
+          </span>
+          <span className="buyer-hero-sheet buyer-hero-sheet-front">
+            <span className="material-symbols-outlined">task_alt</span>
+          </span>
         </div>
       </header>
 
       <section className="buyer-purchase-summary" aria-label="Purchase summary">
         <article className="buyer-purchase-stat">
-          <span className="buyer-purchase-stat-icon buyer-purchase-stat-icon-green">
-            <span className="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
-          </span>
           <div className="buyer-purchase-stat-copy">
             <span>Total Orders</span>
             <strong>{loading ? '—' : summary.orderCount.toLocaleString('en-IN')}</strong>
           </div>
-          <svg className="buyer-purchase-sparkline" viewBox="0 0 170 54" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 48 C22 45 26 34 44 43 S69 53 89 34 117 45 137 19 156 28 170 8" />
+          <svg className="buyer-purchase-sparkline" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M2 34 C22 30 30 22 48 27 S78 14 96 18 110 8 118 6" />
           </svg>
         </article>
         <article className="buyer-purchase-stat">
-          <span className="buyer-purchase-stat-icon buyer-purchase-stat-icon-mint">
-            <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
-          </span>
           <div className="buyer-purchase-stat-copy">
             <span>Completed Purchases</span>
             <strong>{loading ? '—' : summary.completedCount.toLocaleString('en-IN')}</strong>
           </div>
-          <svg className="buyer-purchase-sparkline" viewBox="0 0 170 54" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 45 C18 45 29 38 44 47 S69 40 85 29 106 48 124 31 146 16 158 24 164 15 170 13" />
+          <svg className="buyer-purchase-sparkline" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M2 32 C18 32 28 24 44 26 S72 18 90 12 108 10 118 5" />
           </svg>
         </article>
         <article className="buyer-purchase-stat buyer-purchase-stat-spend">
-          <span className="buyer-purchase-stat-icon buyer-purchase-stat-icon-orange">
-            <span className="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span>
-          </span>
           <div className="buyer-purchase-stat-copy">
             <span>Total Spent</span>
             <strong>{loading ? '—' : formatPrice(summary.totalPaidPaise)}</strong>
           </div>
-          <svg className="buyer-purchase-sparkline" viewBox="0 0 170 54" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 49 C21 43 26 49 42 39 S67 46 84 38 107 47 125 24 148 28 157 19 164 17 170 9" />
+          <svg className="buyer-purchase-sparkline" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M2 35 C20 29 36 30 56 22 S82 19 98 11 110 9 118 6" />
           </svg>
         </article>
       </section>

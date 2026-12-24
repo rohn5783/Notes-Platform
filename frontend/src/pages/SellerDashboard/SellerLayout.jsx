@@ -7,10 +7,10 @@ import './SellerDashboard.css';
 
 const navigation = [
   { to: '/seller', label: 'Home', end: true, icon: 'home' },
-  { to: '/seller/notes', label: 'My Notes & Uploads', icon: 'cloud_upload' },
-  { to: '/seller/orders', label: 'Sales & Orders', icon: 'shopping_cart' },
-  { to: '/seller/payments', label: 'Payments & Payouts', icon: 'payments' },
-  { to: '/seller/settings', label: 'Profile & Settings', icon: 'person' },
+  { to: '/seller/notes', label: 'My Notes & Uploads', icon: 'description' },
+  { to: '/seller/orders', label: 'Sales & Orders', icon: 'receipt_long' },
+  { to: '/seller/payments', label: 'Payments & Payouts', icon: 'account_balance_wallet' },
+  { to: '/seller/settings', label: 'Profile & Settings', icon: 'settings' },
 ];
 
 export default function SellerLayout() {
@@ -32,36 +32,37 @@ export default function SellerLayout() {
 
   return (
     <div className={`seller-app${darkMode ? ' dark-mode' : ' light-mode'}`}>
-      <aside className="seller-sidebar">
+      <div
+        className={`np-sidebar-backdrop${mobileMenuOpen ? ' is-open' : ''}`}
+        onClick={() => setMobileMenuOpen(false)}
+        aria-hidden="true"
+      />
+
+      <aside className={`seller-sidebar${mobileMenuOpen ? ' is-open' : ''}`}>
         <div className="seller-brand-wrap">
-          <NavLink to="/seller" className="seller-brand" aria-label="Notes Platform seller dashboard">
+          <NavLink to="/seller" className="seller-brand" aria-label="Notes Platform seller dashboard" onClick={() => setMobileMenuOpen(false)}>
             <span className="seller-brand-mark" aria-hidden="true">
-              <img
-                className="seller-brand-logo"
-                src="/Notes%20Platform_%20Sleek%20Purple%20Notebook%20Logo.png"
-                alt=""
-              />
+              <img className="seller-brand-logo" src="/favicon.png" alt="" />
             </span>
             <div className="seller-brand-text">
               <span className="seller-brand-title">Notes Platform</span>
-              <span className="seller-brand-badge">SELLER STUDIO</span>
+              <span className="seller-brand-badge seller-brand-badge-pill">SELLER STUDIO</span>
             </div>
           </NavLink>
           <button
             type="button"
             className="seller-mobile-menu-toggle"
-            aria-label={mobileMenuOpen ? 'Close dashboard navigation' : 'Open dashboard navigation'}
+            aria-label="Close dashboard navigation"
             aria-controls="seller-mobile-navigation"
             aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((open) => !open)}
+            onClick={() => setMobileMenuOpen(false)}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{mobileMenuOpen ? 'close' : 'menu'}</span>
+            <span className="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </div>
 
-        <div id="seller-mobile-navigation" className={`seller-nav-content${mobileMenuOpen ? ' open' : ''}`}>
+        <div id="seller-mobile-navigation" className="seller-nav-content">
           <div className="seller-nav-section">
-            <p className="seller-nav-label">CREATOR STUDIO</p>
             <nav className="seller-nav" aria-label="Seller navigation">
               {navigation.map(({ to, label, end, icon }) => (
                 <NavLink
@@ -79,28 +80,39 @@ export default function SellerLayout() {
           </div>
 
           <section className="editorial-sidebar-feature" aria-label="Creator tools">
-            <span className="material-symbols-outlined" aria-hidden="true">workspace_premium</span>
+            <div className="editorial-sidebar-feature-eyebrow">
+              <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+              <span>Creator Tip</span>
+            </div>
             <p>Your knowledge has value</p>
-            <span>Share your expertise with a community ready to learn.</span>
+            <span>Share clear study notes and exam sheets with learners ready to study.</span>
             <NavLink to="/seller/notes" onClick={() => setMobileMenuOpen(false)}>
-              Upload notes <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+              Upload a new note
+              <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
             </NavLink>
           </section>
-        </div>
 
-        <div className="seller-sidebar-footer">
-          <div className="seller-avatar" aria-hidden="true">
-            {displayName.slice(0, 1).toUpperCase()}
-          </div>
-          <div className="seller-account-name">
-            <strong>{displayName}</strong>
-            <small>{user?.email || 'Seller account'}</small>
+          <div className="seller-sidebar-footer">
+            <div className="seller-avatar" aria-hidden="true">
+              {displayName.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="seller-account-name">
+              <strong>{displayName}</strong>
+              <small>{user?.email || 'Seller account'}</small>
+            </div>
           </div>
         </div>
       </aside>
 
       <div className="seller-main-column">
-        <DashboardTopbar user={user} role="seller" darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout} />
+        <DashboardTopbar
+          user={user}
+          role="seller"
+          darkMode={darkMode}
+          onToggleTheme={toggleTheme}
+          onLogout={handleLogout}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
 
         <main className="seller-content">
           <Outlet />
