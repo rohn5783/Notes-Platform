@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://notes-platform-4dbf.onrender.com/api/:path*"
+      "destination": "https://notes-platform-1-dgni.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
