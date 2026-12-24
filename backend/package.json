@@ -7,7 +7,6 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test test/*.test.ts",
     "start": "node dist/server.js",
-    "prestart": "npm run build",
     "provision:seller": "tsx scripts/create-seller.ts",
     "dev": "tsx watch server.ts"
   },

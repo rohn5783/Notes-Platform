@@ -126,6 +126,13 @@ test("API health endpoint responds immediately without database readiness", asyn
   assert.deepEqual(await response.json(), { status: "ok" });
 });
 
+test("health endpoint responds immediately", async () => {
+  const response = await request("/health");
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
+});
+
 test("health endpoints separate liveness from database readiness", async () => {
   const live = await request("/health/live");
   const ready = await request("/health/ready");

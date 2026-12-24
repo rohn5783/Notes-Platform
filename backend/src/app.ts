@@ -155,6 +155,7 @@ app.register(rateLimit, {
   errorResponseBuilder: () => ({ success: false, message: "Too many requests. Try again later." }),
 });
 
+app.get("/health", async () => ({ status: "ok" }));
 app.get("/health/live", async () => ({ status: "ok" }));
 app.get("/api/health", async () => ({ status: "ok" }));
 app.get("/health/ready", async (_request, reply) => {
