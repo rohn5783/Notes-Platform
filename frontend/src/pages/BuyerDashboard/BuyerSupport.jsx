@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { sendBuyerSupportRequest } from '../../api/buyer';
+import WhatsAppContactCard from '../../components/WhatsAppContactCard';
 
-export default function BuyerSupport() {
+export default function BuyerSupport({ whatsappSupportPhone = '' }) {
   const [form, setForm] = useState({ subject: '', message: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,6 +29,10 @@ export default function BuyerSupport() {
       <div className="seller-page-heading">
         <div><p className="nv-eyebrow">Help</p><h1 className="nv-page-title">Customer support</h1><p className="seller-muted">Send a message to the support team.</p></div>
       </div>
+      <WhatsAppContactCard
+        phoneNumber={whatsappSupportPhone}
+        contextMessage="Hi, I need help with my Notes Platform account or purchase."
+      />
       <section className="seller-panel seller-settings-panel">
         <div className="seller-section-heading"><h2>How can we help?</h2></div>
         <p className="seller-muted seller-support-intro">Your request is saved to your account. If support email is configured, the team is notified too.</p>

@@ -50,7 +50,8 @@ function ConditionalWhatsAppWidget({ phoneNumber }) {
 }
 
 export default function App() {
-  const [whatsappSupportPhone, setWhatsappSupportPhone] = useState("");
+  const fallbackWhatsappPhone = import.meta.env.VITE_WHATSAPP_SUPPORT_PHONE || "";
+  const [whatsappSupportPhone, setWhatsappSupportPhone] = useState(fallbackWhatsappPhone);
   const [googleClientId, setGoogleClientId] = useState(null);
 
   useEffect(() => {
@@ -58,13 +59,14 @@ export default function App() {
     let retryTimer;
     let retryDelay = 1000;
     const fallbackGoogleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+    const fallbackPhone = import.meta.env.VITE_WHATSAPP_SUPPORT_PHONE || "";
 
     async function loadPublicConfig() {
       try {
         const config = await getPublicConfig();
         if (!active) return;
 
-        setWhatsappSupportPhone(config.whatsappSupportPhone || "");
+        setWhatsappSupportPhone(config.whatsappSupportPhone || fallbackPhone);
         const clientId = config.googleClientId || fallbackGoogleClientId;
         setGoogleClientId(clientId);
 
@@ -74,7 +76,7 @@ export default function App() {
       } catch {
         if (!active) return;
 
-        setWhatsappSupportPhone("");
+        setWhatsappSupportPhone(fallbackPhone);
         // null means "still loading". Do not turn a temporary API/proxy error
         // into the misleading permanent "client ID not configured" message.
         setGoogleClientId(fallbackGoogleClientId || null);
@@ -110,7 +112,7 @@ export default function App() {
           <Route index element={<BuyerOverview />} />
           <Route path="buyer/notes" element={<BuyerNotes />} />
           <Route path="buyer/purchases" element={<BuyerPurchaseHistory />} />
-          <Route path="buyer/support" element={<BuyerSupport />} />
+          <Route path="buyer/support" element={<BuyerSupport whatsappSupportPhone={whatsappSupportPhone} />} />
           <Route path="buyer/settings" element={<BuyerSettings />} />
         </Route>
         <Route
@@ -125,7 +127,7 @@ export default function App() {
           <Route path="notes" element={<SellerNotes />} />
           <Route path="orders" element={<SellerOrders />} />
           <Route path="payments" element={<SellerPayments />} />
-          <Route path="settings" element={<SellerSettings />} />
+          <Route path="settings" element={<SellerSettings whatsappSupportPhone={whatsappSupportPhone} />} />
         </Route>
         <Route
           path="/login"

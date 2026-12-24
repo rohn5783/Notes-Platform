@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/useAuth';
 import { sendSupportRequest, updateSellerProfile } from '../../api/seller';
+import WhatsAppContactCard from '../../components/WhatsAppContactCard';
 
-export default function SellerSettings() {
+export default function SellerSettings({ whatsappSupportPhone = '' }) {
   const { user, updateUser } = useAuth();
   const [profile, setProfile] = useState(() => ({
     username: user?.username || '',
@@ -88,6 +89,11 @@ export default function SellerSettings() {
         <p className="seller-muted seller-support-intro">
           Send a message to the support team. Your request is saved with your seller account.
         </p>
+        <WhatsAppContactCard
+          phoneNumber={whatsappSupportPhone}
+          contextMessage="Hi, I need seller support for Notes Platform."
+          description="Need faster help with note uploads, orders, or payments? Message us on WhatsApp."
+        />
         {supportError && <p className="seller-alert" role="alert">{supportError}</p>}
         {supportNotice && <p className="seller-success" role="status">{supportNotice}</p>}
         <form className="seller-form" onSubmit={submitSupport}>
