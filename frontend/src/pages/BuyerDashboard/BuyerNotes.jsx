@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   createNoteCheckout,
   getBuyerNotes,
@@ -7,8 +7,6 @@ import {
   verifyNoteCheckout,
 } from '../../api/buyer';
 import { useAuth } from '../../context/useAuth';
-import PdfViewer from '../../components/PdfViewer/PdfViewer';
-import DemoPdfViewer from '../../components/DemoPdfViewer/DemoPdfViewer';
 import BookCover from '../../components/BookCover';
 
 const formatPrice = (paise) =>
@@ -42,6 +40,7 @@ function loadRazorpayCheckout() {
 
 export default function BuyerNotes() {
   const { user } = useAuth();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [notes, setNotes] = useState([]);
   const [purchasedNoteIds, setPurchasedNoteIds] = useState(new Set());
@@ -53,9 +52,8 @@ export default function BuyerNotes() {
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
   const searchQuery = searchParams.get('search') || '';
   const [sortBy, setSortBy] = useState('newest');
-  const [readingNote, setReadingNote] = useState(null);
-  const [demoNote, setDemoNote] = useState(null);
   const mountedRef = useRef(true);
+  const currentPath = `${location.pathname}${location.search}`;
   const categories = [...new Set(notes.map((note) => note.subject).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
   const libraryOnly = searchParams.get('view') === 'library';
@@ -397,15 +395,15 @@ export default function BuyerNotes() {
                   </div>
 
                   {alreadyPurchased ? (
-                    <button
+                    <Link
                       className="nv-btn-download"
-                      type="button"
-                      onClick={() => setReadingNote(note)}
-                      title="Read securely in canvas viewer"
+                      to={`/buyer/notes/${encodeURIComponent(note._id)}/read`}
+                      state={{ note, from: currentPath, owned: true }}
+                      title="Open note in full-page reader"
                     >
                       <span className="material-symbols-outlined">menu_book</span>
                       Read Securely
-                    </button>
+                    </Link>
                   ) : (
                     <button
                       className="nv-btn-buy"
@@ -432,38 +430,19 @@ export default function BuyerNotes() {
                   )}
                 </div>
                 {note.demoPageCount > 0 && (
-                  <button
-                    type="button"
+                  <Link
+                    to={`/buyer/notes/${encodeURIComponent(note._id)}/demo`}
+                    state={{ note, from: currentPath, owned: alreadyPurchased }}
                     className="nv-demo-preview-button"
-                    onClick={() => setDemoNote(note)}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">visibility</span>
                     Preview {note.demoPageCount} pages · Free
-                  </button>
+                  </Link>
                 )}
               </article>
             );
           })}
         </div>
-      )}
-
-      {readingNote && (
-        <PdfViewer
-          noteId={readingNote._id}
-          noteTitle={readingNote.title}
-          onClose={() => setReadingNote(null)}
-        />
-      )}
-      {demoNote && (
-        <DemoPdfViewer
-          note={demoNote}
-          onClose={() => setDemoNote(null)}
-          onBuy={() => {
-            const noteToBuy = demoNote;
-            setDemoNote(null);
-            void buyNote(noteToBuy);
-          }}
-        />
       )}
     </div>
   );

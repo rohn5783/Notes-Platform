@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
 import { getPublicConfig } from "./api/publicConfig";
 import Login from "./pages/Login/Login";
@@ -18,6 +18,7 @@ import BuyerNotes from "./pages/BuyerDashboard/BuyerNotes";
 import BuyerPurchaseHistory from "./pages/BuyerDashboard/BuyerPurchaseHistory";
 import BuyerSettings from "./pages/BuyerDashboard/BuyerSettings";
 import BuyerSupport from "./pages/BuyerDashboard/BuyerSupport";
+import NoteReaderPage from "./pages/BuyerDashboard/NoteReaderPage";
 import WhatsAppSupportWidget from "./components/WhatsAppSupportWidget";
 import VerifyEmail from "./pages/VerifyEmail/VerifyEmail";
 
@@ -39,6 +40,13 @@ function GuestRoute({ children }) {
   ) : (
     children
   );
+}
+
+function ConditionalWhatsAppWidget({ phoneNumber }) {
+  const { pathname } = useLocation();
+  const isReaderRoute = /^\/buyer\/notes\/[^/]+\/(read|demo)\/?$/.test(pathname);
+  if (isReaderRoute) return null;
+  return <WhatsAppSupportWidget phoneNumber={phoneNumber} />;
 }
 
 export default function App() {
@@ -152,9 +160,25 @@ export default function App() {
             </GuestRoute>
           }
         />
+        <Route
+          path="/buyer/notes/:noteId/read"
+          element={
+            <PrivateRoute role="buyer">
+              <NoteReaderPage mode="full" />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/buyer/notes/:noteId/demo"
+          element={
+            <PrivateRoute role="buyer">
+              <NoteReaderPage mode="demo" />
+            </PrivateRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      <WhatsAppSupportWidget phoneNumber={whatsappSupportPhone} />
+      <ConditionalWhatsAppWidget phoneNumber={whatsappSupportPhone} />
     </BrowserRouter>
   );
 }

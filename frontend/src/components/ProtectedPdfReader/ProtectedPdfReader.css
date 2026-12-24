@@ -13,10 +13,20 @@
   font-family: var(--font-body, 'Inter', system-ui, sans-serif);
   user-select: none;
   -webkit-user-select: none;
-  animation: npScaleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: npFadeRise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.protected-pdf-reader.is-standalone {
+  position: relative;
+  z-index: 1;
+  inset: auto;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .protected-pdf-toolbar {
+  position: relative;
   z-index: 3;
   display: flex;
   flex: 0 0 60px;
@@ -25,10 +35,104 @@
   gap: 1rem;
   min-width: 0;
   padding: 0 1rem;
-  background: rgba(22, 27, 34, 0.82);
+  background: rgba(22, 27, 34, 0.88);
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.protected-pdf-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 36px;
+  padding: 0 0.72rem 0 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #eef1f4;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.protected-pdf-back-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(91, 168, 160, 0.45);
+}
+
+.protected-pdf-back-button .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.protected-pdf-progress-label {
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 0.74rem;
+  color: #9aa5b1;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.protected-pdf-reading-track {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+}
+
+.protected-pdf-reading-bar {
+  height: 100%;
+  background: #5ba8a0;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.protected-pdf-progress-pct {
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 0.82rem;
+  color: #7cc4bc;
+}
+
+.protected-pdf-load-track {
+  width: 220px;
+  max-width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.protected-pdf-load-fill {
+  height: 100%;
+  background: #5ba8a0;
+  transition: width 180ms ease;
+}
+
+.protected-pdf-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+}
+
+.protected-pdf-secondary-btn {
+  padding: 0.55rem 1.05rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #eef1f4 !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.protected-pdf-secondary-btn:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
 }
 
 .protected-pdf-toolbar-start,
@@ -373,9 +477,16 @@
     font-size: 0.8rem;
   }
 
+  .protected-pdf-back-label,
   .protected-pdf-badge,
   .protected-pdf-toolbar-end {
     display: none;
+  }
+
+  .protected-pdf-back-button {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
   }
 
   .protected-pdf-controls {

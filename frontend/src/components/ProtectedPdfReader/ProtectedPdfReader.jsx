@@ -1,4 +1,4 @@
-import React, { Component, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import pdfWorkerUrl from '../../services/pdfjsWorker.js?worker&url';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -22,13 +22,12 @@ function PdfPageSheet({ page, pageWidth, rotation, viewportRef, onRenderError })
     const sheet = sheetRef.current;
     const viewport = viewportRef.current;
     if (!sheet || !viewport || typeof IntersectionObserver === 'undefined') {
-      setNearViewport(true);
       return undefined;
     }
 
     const observer = new IntersectionObserver(([entry]) => {
       setNearViewport(entry.isIntersecting);
-    }, { root: viewport, rootMargin: '320px 0px' });
+    }, { root: viewport, rootMargin: '360px 0px' });
     observer.observe(sheet);
     return () => observer.disconnect();
   }, [viewportRef]);
@@ -85,7 +84,7 @@ class PdfErrorBoundary extends Component {
                 <button
                   type="button"
                   onClick={() => {
-                    this.setState({ hasError: false });
+                    this.setState({ hasError: false, errorMessage: '' });
                     this.props.onRetry();
                   }}
                 >
@@ -111,11 +110,12 @@ export default function ProtectedPdfReader({
   onRetry,
   footer,
   badge,
+  standalone = false,
 }) {
   const [pageCount, setPageCount] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
   const [zoom, setZoom] = useState(() => (
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches ? 1 : 0.8
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches ? 1 : 0.85
   ));
   const [rotation, setRotation] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(() => (
@@ -123,17 +123,19 @@ export default function ProtectedPdfReader({
   ));
   const [availableWidth, setAvailableWidth] = useState(900);
   const [renderError, setRenderError] = useState('');
+  const [loadedFile, setLoadedFile] = useState(null);
   const viewportRef = useRef(null);
   const pageInputRef = useRef(null);
 
+  const isSameFile = loadedFile === file;
+  const activePageCount = isSameFile ? pageCount : 0;
+  const activePageNumber = isSameFile ? pageNumber : 1;
+  const activeRenderError = isSameFile ? renderError : '';
   const pageWidth = Math.max(240, Math.floor(availableWidth * zoom));
-  const visibleError = error || renderError;
-
-  useEffect(() => {
-    setPageCount(0);
-    setPageNumber(1);
-    setRenderError('');
-  }, [file]);
+  const visibleError = error || activeRenderError;
+  const readingPercent = activePageCount > 0
+    ? Math.min(100, Math.round((activePageNumber / activePageCount) * 100))
+    : 0;
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -153,21 +155,22 @@ export default function ProtectedPdfReader({
     const observer = new ResizeObserver(updateWidth);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [sidebarOpen]);
+  }, [sidebarOpen, file, loading]);
 
   const goToPage = useCallback((nextPage) => {
-    const clampedPage = Math.max(1, Math.min(pageCount || 1, nextPage));
+    const maxPage = activePageCount || 1;
+    const clampedPage = Math.max(1, Math.min(maxPage, nextPage));
     setPageNumber(clampedPage);
     document.getElementById(`protected-pdf-page-${clampedPage}`)?.scrollIntoView({
       behavior: 'smooth',
       block: 'start',
     });
-  }, [pageCount]);
+  }, [activePageCount]);
 
   const handleViewportScroll = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const marker = viewport.getBoundingClientRect().top + 88;
+    const marker = viewport.getBoundingClientRect().top + 96;
     const pages = viewport.querySelectorAll('[data-pdf-page]');
     for (const page of pages) {
       const bounds = page.getBoundingClientRect();
@@ -184,74 +187,123 @@ export default function ProtectedPdfReader({
       if ((event.ctrlKey || event.metaKey) && ['p', 's'].includes(event.key.toLowerCase())) {
         event.preventDefault();
         event.stopPropagation();
+        return;
       }
-      if (event.key === 'Escape') onClose?.();
+      if (event.key === 'Escape') {
+        onClose?.();
+        return;
+      }
+      const targetTag = event.target?.tagName?.toLowerCase();
+      if (targetTag === 'input' || targetTag === 'textarea' || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (activePageCount > 0) {
+        if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+          event.preventDefault();
+          goToPage(activePageNumber + 1);
+        } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+          event.preventDefault();
+          goToPage(activePageNumber - 1);
+        }
+      }
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        setZoom((value) => Math.min(2, Number((value + 0.1).toFixed(2))));
+      } else if (event.key === '-') {
+        event.preventDefault();
+        setZoom((value) => Math.max(0.4, Number((value - 0.1).toFixed(2))));
+      }
     }
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [activePageCount, activePageNumber, goToPage, onClose]);
 
   function handlePageSubmit(event) {
     event.preventDefault();
     const requestedPage = Number.parseInt(pageInputRef.current?.value || '', 10);
     if (Number.isInteger(requestedPage)) goToPage(requestedPage);
-    else if (pageInputRef.current) pageInputRef.current.value = String(pageNumber);
+    else if (pageInputRef.current) pageInputRef.current.value = String(activePageNumber);
   }
 
   function handleDocumentError(loadError) {
     console.error('[ProtectedPdfReader] Unable to load PDF:', loadError);
+    setLoadedFile(file);
     setRenderError(loadError?.message || 'This PDF could not be opened. Try refreshing the document.');
   }
 
   function handlePageError(pageError) {
     console.error('[ProtectedPdfReader] Unable to render PDF page:', pageError);
+    setLoadedFile(file);
     setRenderError(pageError?.message || 'A PDF page could not be rendered. Try refreshing the document.');
   }
 
-  const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
+  const pages = Array.from({ length: activePageCount }, (_, index) => index + 1);
 
   return (
     <section
-      className="protected-pdf-reader"
-      aria-label={`${title} PDF preview`}
+      className={`protected-pdf-reader${standalone ? ' is-standalone' : ''}`}
+      aria-label={`${title} PDF reader`}
       onContextMenu={(event) => event.preventDefault()}
     >
       <header className="protected-pdf-toolbar">
         <div className="protected-pdf-toolbar-start">
           <button
             type="button"
-            className="protected-pdf-icon-button"
+            className="protected-pdf-back-button"
             onClick={onClose}
-            aria-label="Close preview"
-            title="Close preview"
+            aria-label="Go back"
+            title="Back (Esc)"
           >
             <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+            <span className="protected-pdf-back-label">Back</span>
           </button>
           <button
             type="button"
             className="protected-pdf-icon-button"
             onClick={() => setSidebarOpen((open) => !open)}
             aria-label="Toggle page thumbnails"
+            aria-pressed={sidebarOpen}
             title="Page thumbnails"
           >
-            <span className="material-symbols-outlined" aria-hidden="true">menu</span>
+            <span className="material-symbols-outlined" aria-hidden="true">view_sidebar</span>
           </button>
           <div className="protected-pdf-title" title={title}>{title}</div>
           {badge && <span className="protected-pdf-badge">{badge}</span>}
         </div>
 
         <div className="protected-pdf-controls" aria-label="PDF page controls">
+          <button
+            type="button"
+            className="protected-pdf-icon-button"
+            onClick={() => goToPage(activePageNumber - 1)}
+            disabled={activePageCount === 0 || activePageNumber <= 1}
+            aria-label="Previous page"
+            title="Previous page"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+          </button>
           <form className="protected-pdf-page-form" onSubmit={handlePageSubmit}>
             <input
               ref={pageInputRef}
-              key={pageNumber}
+              key={`${activePageCount}-${activePageNumber}`}
               aria-label="Current page"
-              defaultValue={pageNumber}
+              defaultValue={activePageNumber}
               inputMode="numeric"
+              disabled={activePageCount === 0}
               onFocus={(event) => event.currentTarget.select()}
             />
-            <span>/ {pageCount || '—'}</span>
+            <span>/ {activePageCount || '—'}</span>
           </form>
+          <button
+            type="button"
+            className="protected-pdf-icon-button"
+            onClick={() => goToPage(activePageNumber + 1)}
+            disabled={activePageCount === 0 || activePageNumber >= activePageCount}
+            aria-label="Next page"
+            title="Next page"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+          </button>
           <span className="protected-pdf-divider" />
           <button
             type="button"
@@ -266,7 +318,7 @@ export default function ProtectedPdfReader({
           <button
             type="button"
             className="protected-pdf-zoom-label"
-            onClick={() => setZoom(0.8)}
+            onClick={() => setZoom(0.85)}
             title="Reset zoom"
           >
             {Math.round(zoom * 100)}%
@@ -302,7 +354,17 @@ export default function ProtectedPdfReader({
           </button>
         </div>
 
-        <div className="protected-pdf-toolbar-end" aria-hidden="true" />
+        <div className="protected-pdf-toolbar-end" aria-hidden="true">
+          {activePageCount > 0 && (
+            <span className="protected-pdf-progress-label">{readingPercent}%</span>
+          )}
+        </div>
+
+        {activePageCount > 0 && (
+          <div className="protected-pdf-reading-track" aria-hidden="true">
+            <div className="protected-pdf-reading-bar" style={{ width: `${readingPercent}%` }} />
+          </div>
+        )}
       </header>
 
       <PdfErrorBoundary onRetry={onRetry}>
@@ -312,19 +374,29 @@ export default function ProtectedPdfReader({
               {loading && (
                 <div className="protected-pdf-state" role="status">
                   <span className="protected-pdf-spinner" />
-                  <strong>Loading PDF…</strong>
-                  {progress > 0 && <span>{progress}%</span>}
+                  <strong>Opening PDF…</strong>
+                  {progress > 0 && <span className="protected-pdf-progress-pct">{progress}%</span>}
+                  {progress > 0 && (
+                    <div className="protected-pdf-load-track" aria-hidden="true">
+                      <div className="protected-pdf-load-fill" style={{ width: `${progress}%` }} />
+                    </div>
+                  )}
                 </div>
               )}
               {visibleError && !loading && (
                 <div className="protected-pdf-state protected-pdf-error" role="alert">
                   <span className="material-symbols-outlined" aria-hidden="true">error_outline</span>
                   <strong>{visibleError}</strong>
-                  {onRetry && (
-                    <button type="button" onClick={onRetry}>
-                      Try again
+                  <div className="protected-pdf-error-actions">
+                    {onRetry && (
+                      <button type="button" onClick={onRetry}>
+                        Try again
+                      </button>
+                    )}
+                    <button type="button" className="protected-pdf-secondary-btn" onClick={onClose}>
+                      Go back
                     </button>
-                  )}
+                  </div>
                 </div>
               )}
               {!loading && !visibleError && !file && (
@@ -351,6 +423,8 @@ export default function ProtectedPdfReader({
               file={file}
               className="protected-pdf-workspace"
               onLoadSuccess={({ numPages: count }) => {
+                setLoadedFile(file);
+                setRenderError('');
                 setPageCount(count);
                 setPageNumber(1);
               }}
@@ -365,16 +439,16 @@ export default function ProtectedPdfReader({
               )}
               suspense={false}
             >
-              {sidebarOpen && pageCount > 0 && (
+              {sidebarOpen && activePageCount > 0 && (
                 <aside className="protected-pdf-sidebar" aria-label="PDF page thumbnails">
                   {pages.map((page) => (
                     <button
                       type="button"
                       key={`thumb-${page}`}
-                      className={`protected-pdf-thumbnail${pageNumber === page ? ' is-active' : ''}`}
+                      className={`protected-pdf-thumbnail${activePageNumber === page ? ' is-active' : ''}`}
                       onClick={() => goToPage(page)}
                       aria-label={`Go to page ${page}`}
-                      aria-current={pageNumber === page ? 'page' : undefined}
+                      aria-current={activePageNumber === page ? 'page' : undefined}
                     >
                       <span className="protected-pdf-thumbnail-sheet">
                         <Page
